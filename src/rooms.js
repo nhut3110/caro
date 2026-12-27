@@ -4,14 +4,10 @@ export async function rpc(action, token, room, rev, cell) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 9000);
   try {
-    const read = action === "sync";
-    const endpoint = read ? "caro_state" : "caro_play";
-    const res = await fetch("https://" + host + "/rest/v1/rpc/" + endpoint, {
+    const res = await fetch("https://" + host + "/rest/v1/rpc/caro_arena", {
       method: "POST",
       headers: { apikey, "Content-Type": "application/json" },
-      body: JSON.stringify(
-        read ? { token, room } : { action, token, room, rev, cell },
-      ),
+      body: JSON.stringify({ action, token, room, rev, cell }),
       signal: controller.signal,
     });
     const data = await res.json();

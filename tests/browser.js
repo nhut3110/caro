@@ -16,13 +16,23 @@ async function page(mobile = false) {
   p.on("console", (e) => {
     if (e.type() === "error") errors.push(e.text().slice(0, 110));
   });
+  await p.addInitScript(() => {
+    window.fanfares = 0;
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.buffer?.duration > 3) window.fanfares++;
+      return start.apply(this, args);
+    };
+  });
   return p;
 }
 const shot = async (p, name) => {
   await p.evaluate(() => document.fonts.ready);
   await p.screenshot({ path: "/tmp/caro-" + name + ".png" });
 };
-const cell = (p, i) => p.locator("#board button").nth(i);
+const at = (p, pos) => p.locator('#board [data-cell="' + pos + '"]');
+const cell = (p, i) =>
+  at(p, typeof i === "number" ? (i % 15) + "," + Math.floor(i / 15) : i);
 const play = async (p, i) => {
   await cell(p, i).click();
 };
@@ -47,6 +57,8 @@ try {
   await shot(a, "play");
   await a.click("#undo");
   assert.equal(await a.locator("#board .mark").count(), 9);
+  await a.click("#back");
+  await a.click("#stay");
   await a.click("#back");
   await a.click("#exit");
   await b.tap("#bot");
@@ -79,8 +91,43 @@ try {
   await a.click("#local");
   for (const i of [0, 15, 1, 16, 2, 17, 3, 18, 4]) await play(a, i);
   assert.equal(await a.locator(".won").count(), 5);
+  await a.waitForSelector("dialog[open] #rematch");
+  await a.waitForFunction(() => window.fanfares === 1);
+  await a.waitForTimeout(470);
+  await shot(a, "win");
+  await a.click("#review");
   await a.click("#again");
-  await a.click("#back");
+  await a.click("#rematch");
+  assert.equal(await a.locator("#board .mark").count(), 0);
+  const box = await a.locator("#board").boundingBox();
+  await a.mouse.move(box.x + 40, box.y + 80);
+  await a.mouse.down();
+  await a.mouse.move(box.x + box.width - 40, box.y + 80, { steps: 8 });
+  await a.mouse.up();
+  assert.equal(await a.locator("#board .mark").count(), 0);
+  await a.click("#locate");
+  for (const pos of [
+    "0,0",
+    "1,1",
+    "-1,0",
+    "-1,1",
+    "-2,0",
+    "-2,1",
+    "-3,0",
+    "-3,1",
+    "-4,0",
+  ])
+    await play(a, pos);
+  await a.click("#return");
+  assert.equal(await a.evaluate(() => window.fanfares), 2);
+  await a.click("#sound");
+  await a.click("#local");
+  await a.getByText("Lượt của X").waitFor();
+  for (const i of [112, 97, 113, 98, 114, 99, 115, 100, 116]) await play(a, i);
+  await a.waitForSelector("dialog[open] #rematch");
+  assert.equal(await a.evaluate(() => window.fanfares), 2);
+  await a.click("#return");
+  await a.click("#sound");
   await a.context().setOffline(false);
   console.log("Offline reload, win, bot, undo OK");
   await a.click("#online");
@@ -91,7 +138,17 @@ try {
   await b.waitForSelector("#match");
   await a.waitForSelector("#roomcode", { state: "hidden" });
   const times = [];
-  for (const [k, i] of [112, 97, 113, 98, 114, 99, 115, 100, 116].entries()) {
+  for (const [k, i] of [
+    "14,7",
+    "14,6",
+    "15,7",
+    "15,6",
+    "16,7",
+    "16,6",
+    "17,7",
+    "17,6",
+    "18,7",
+  ].entries()) {
     const [p, q] = k % 2 ? [b, a] : [a, b];
     const t = Date.now();
     await play(p, i);
@@ -104,11 +161,33 @@ try {
     }
   }
   console.log("peer latency ms", times);
-  await a.click("#again");
+  await a.waitForSelector("dialog[open] #rematch");
+  await b.waitForSelector("dialog[open] #rematch");
+  await b.waitForTimeout(320);
+  await shot(b, "lose");
+  await size(b, 667, 375);
+  assert.ok(
+    await b
+      .locator("dialog")
+      .evaluate((el) => el.clientHeight >= el.scrollHeight),
+  );
+  await size(b, 390, 844);
+  assert.equal(await a.evaluate(() => window.fanfares), 3);
+  await a.click("#rematch");
   await b.getByText("Đối thủ muốn tái đấu").waitFor();
-  await b.click("#again");
+  assert.equal(await b.evaluate(() => window.fanfares), 0);
+  await b.click("#rematch");
   await b.getByText("Đến lượt bạn").waitFor();
   await a.getByText("Lượt đối thủ").waitFor();
+  assert.equal(await a.locator("dialog[open]").count(), 0);
+  assert.equal(await b.locator("#board .mark").count(), 0);
+  await play(b, 112);
+  await a.waitForSelector("#board .last .x");
+  await a.click("#locate");
+  assert.equal(
+    await a.locator("#board .last").getAttribute("data-cell"),
+    "7,7",
+  );
   await a.click("#back");
   await a.click("#exit");
   await b.getByText("Phòng đã đóng").waitFor();

@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#eff8ff" />
     <meta
       name="description"
-      content="Chơi cờ Caro miễn phí trên bàn 15×15. Rủ bạn vào phòng online, đấu với máy hoặc chơi chung một thiết bị."
+      content="Chơi cờ Caro miễn phí trên bàn cờ mở rộng. Rủ bạn vào phòng online, đấu với máy hoặc chơi chung một thiết bị."
     />
     <link rel="icon" href="/logo.svg" />
     <title>Caro · Năm quân một hàng</title>
@@ -69,9 +69,17 @@
           <div id="p2"><span class="mark o"></span><span></span></div>
         </div>
         <div id="frame">
-          <div id="board" aria-label="Bàn cờ 15 nhân 15"></div>
+          <div id="board" aria-label="Bàn cờ, kéo để di chuyển"></div>
         </div>
         <div class="bottom">
+          <button
+            class="small"
+            id="locate"
+            title="Về nước vừa đi"
+            aria-label="Về nước vừa đi"
+          >
+            <i data-lucide="locate-fixed"></i><span id="step">Tâm bàn</span>
+          </button>
           <span id="status" role="status"></span
           ><button id="again" class="primary" hidden>Chơi lại</button>
         </div>

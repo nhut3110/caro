@@ -2,7 +2,16 @@ import { rpc } from "../src/rooms.js";
 import assert from "node:assert/strict";
 const [x, o, z] = Array.from({ length: 3 }, () => crypto.randomUUID());
 let g = await rpc("create", x);
-const call = (action, token, cell) => rpc(action, token, g.room, g.rev, cell);
+const call = (action, token, cell) =>
+  rpc(
+    action,
+    token,
+    g.room,
+    g.rev,
+    typeof cell === "number"
+      ? (cell % 15) - 2 + "," + (Math.floor(cell / 15) - 3)
+      : cell,
+  );
 try {
   assert.equal(g.ready, false);
   await assert.rejects(call("move", x, 10), /INVALID_MOVE/);
@@ -11,7 +20,7 @@ try {
   await assert.rejects(call("join", z), /FULL_ROOM/);
   assert.deepEqual(await call("sync", z), { closed: true });
   await assert.rejects(call("move", o, 1), /INVALID_MOVE/);
-  await assert.rejects(call("move", x, 225), /INVALID_MOVE/);
+  await assert.rejects(call("move", x, "01,1"), /INVALID_MOVE/);
   const results = await Promise.allSettled([
     call("move", x, 0),
     call("move", x, 0),
@@ -28,6 +37,14 @@ try {
   assert.equal(g.round, 2);
   assert.equal(g.seat, 1);
   assert.deepEqual(g.moves, []);
+  for (let i = 0; i < 9; i++)
+    g = await call(
+      "move",
+      i % 2 ? x : o,
+      i % 2 ? i + ",124" : 123456 + i / 2 + "," + (-654321 - i / 2),
+    );
+  assert.equal(g.result, 1);
+  assert.deepEqual((await call("sync", x)).moves, g.moves);
   console.log("Supabase room, authorization, race, moves, victory, rematch OK");
 } finally {
   await call("leave", x);

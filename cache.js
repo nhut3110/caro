@@ -9,7 +9,7 @@ writeFileSync(
   "dist/sw.js",
   `const key='caro-${version.digest("hex").slice(0, 12)}'
 const files=${JSON.stringify(files)}
-self.addEventListener('install',e=>e.waitUntil(caches.open(key).then(cache=>cache.addAll(files))))
+self.addEventListener('install',e=>e.waitUntil(caches.open(key).then(cache=>cache.addAll(files)).then(()=>self.skipWaiting())))
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
   for(const old of await caches.keys())if(old.startsWith('caro-')&&old!==key)await caches.delete(old)
   await self.clients.claim()

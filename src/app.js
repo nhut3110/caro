@@ -2,6 +2,12 @@ import "./style.css";
 import {
   createIcons,
   BookOpen,
+  LocateFixed,
+  RotateCw,
+  House,
+  Eye,
+  LogOut,
+  Play,
   Volume2,
   VolumeX,
   Bot,
@@ -13,7 +19,14 @@ import {
   Link,
   X,
 } from "lucide";
-import { N, analyze, bot } from "./game.js";
+import { setupBoard, paintBoard } from "./board.js";
+import {
+  prepareMusic,
+  stopMusic,
+  resultView,
+  refreshResult,
+} from "./results.js";
+import { analyze, bot } from "./game.js";
 import { rpc, watch } from "./rooms.js";
 
 const $ = (id) => document.getElementById(id);
@@ -21,6 +34,12 @@ const icons = () =>
   createIcons({
     icons: {
       BookOpen,
+      LocateFixed,
+      RotateCw,
+      House,
+      Eye,
+      LogOut,
+      Play,
       Volume2,
       VolumeX,
       Bot,
@@ -66,6 +85,7 @@ function beep(freq = 630) {
   if (muted) return;
   try {
     audio ??= new AudioContext();
+    prepareMusic(audio);
     if (audio.state === "suspended") audio.resume();
     const osc = audio.createOscillator(),
       gain = audio.createGain(),
@@ -82,6 +102,7 @@ function beep(freq = 630) {
 $("sound").onclick = () => {
   muted = !muted;
   store.set("mute", muted ? "1" : "0");
+  if (muted) stopMusic();
   soundUI();
   beep();
 };
@@ -102,7 +123,7 @@ function toast(message) {
 $("how").onclick = () =>
   popup(
     "Luật chơi",
-    "<p>Hai bên lần lượt đặt một quân vào ô trống trên bàn 15 × 15. X đi trước.</p><p>Ai có ít nhất 5 quân liền nhau theo hàng ngang, dọc hoặc chéo sẽ thắng, kể cả khi bị chặn hai đầu.</p><p>Hết ô mà chưa có bên thắng thì hòa.</p>",
+    "<p>Hai bên lần lượt đặt một quân vào ô trống trên bàn cờ. X đi trước.</p><p>Ai có ít nhất 5 quân liền nhau theo hàng ngang, dọc hoặc chéo sẽ thắng, kể cả khi bị chặn hai đầu.</p><p>Kéo bàn cờ để đi xa hơn. Ô viền vàng là nước mới nhất. Nhấn nút định vị để quay lại ô đó.</p>",
   );
 dialog.onclick = (e) => {
   if (e.target === dialog && !loading) {
@@ -125,31 +146,38 @@ dialog.oncancel = (e) => {
 dialog.onsubmit = (e) => {
   if (loading) e.preventDefault();
 };
-const cells = Array.from({ length: N * N }, (_, i) => {
-  const el = document.createElement("button");
-  el.onclick = () => move(i);
-  el.onkeydown = (e) => {
-    const x = i % N,
-      y = Math.floor(i / N);
-    const target = {
-      ArrowUp: y > 0 ? i - N : i,
-      ArrowDown: y < N - 1 ? i + N : i,
-      ArrowLeft: x > 0 ? i - 1 : i,
-      ArrowRight: x < N - 1 ? i + 1 : i,
-    }[e.key];
-    if (target !== undefined) {
-      e.preventDefault();
-      el.tabIndex = -1;
-      cells[target].tabIndex = 0;
-      cells[target].focus();
-    }
-  };
-  $("board").append(el);
-  return el;
-});
-const mark = (i) => (i === 1 ? "X" : "O");
+setupBoard(move);
+let resultTimer;
+function clearEnd() {
+  clearTimeout(resultTimer);
+  stopMusic();
+  if ($("finish")) {
+    dialog.close();
+    $("popup").replaceChildren();
+  }
+}
+function showEnd(g, first) {
+  if (game !== g || g.closed || g.busy || !g.checked || g.leaving) return;
+  const win = g.checked !== 3 && (!g.seat || g.checked === g.seat);
+  resultView({
+    g,
+    result: g.checked,
+    win,
+    popup,
+    icons,
+    play: () => {
+      stopMusic();
+      if (g.room) send(g, "again");
+      else offline(g.mode);
+    },
+    leave: () => exitGame(g),
+    music: first && !muted,
+  });
+  refreshResult(g);
+}
 function allowed(g, state) {
   return (
+    !g.result &&
     !state.result &&
     !g.lost &&
     !g.busy &&
@@ -158,11 +186,12 @@ function allowed(g, state) {
     (!g.seat || g.seat === state.turn)
   );
 }
-function paint() {
+function paint(reset = false) {
   const g = game;
   const { moves, mode, room, seat } = g;
   const state = analyze(moves);
-  const { board, last, line, result, turn } = state;
+  const { turn, last } = state;
+  const result = state.result || g.result || 0;
   const online = mode === "online";
   const names =
     mode === "local"
@@ -188,51 +217,52 @@ function paint() {
       g.ready && !g.closed && (result || turn) === n,
     );
   }
-  const playable = allowed(g, state);
-  cells.forEach((el, i) => {
-    const value = board[i];
-    if (el.value !== String(value)) {
-      el.value = value;
-      el.innerHTML = value
-        ? '<span class="mark ' + (value === 1 ? "x" : "o") + '"></span>'
-        : "";
-      el.ariaLabel =
-        String.fromCharCode(65 + (i % N)) +
-        (1 + Math.floor(i / N)) +
-        (value ? " " + mark(value) : "");
-    }
-    el.className = line?.includes(i) ? "won" : last === i ? "last" : "";
-    el.setAttribute("aria-disabled", String(!playable || !!value));
-    el.tabIndex = i === (last ?? 112) ? 0 : -1;
-  });
-  const voted = g.votes?.includes(seat);
+  paintBoard(state, allowed(g, state) && !result, reset);
+  $("step").textContent = last ? "Nước " + moves.length : "Tâm bàn";
+  $("locate").title = last
+    ? "Về nước " + moves.length + " · " + last
+    : "Về tâm bàn";
+  $("locate").ariaLabel = $("locate").title;
   $("again").hidden = !result || !!g.closed;
-  $("again").disabled = !!g.busy || !!voted;
-  $("again").textContent = voted
-    ? "Đang chờ…"
-    : online
-      ? "Tái đấu"
-      : "Chơi lại";
+  $("again").disabled = !!g.busy;
+  $("again").textContent = "Kết quả";
+  if (result && !g.checked && !g.busy && !g.closed) {
+    g.checked = result;
+    clearTimeout(resultTimer);
+    resultTimer = setTimeout(() => showEnd(g, true), 680);
+  }
+  if (!result && g.checked) {
+    g.checked = 0;
+    clearEnd();
+  }
+  refreshResult(g);
   let status;
   if (g.closed) status = "Phòng đã đóng";
   else if (g.lost) status = "Đang kết nối lại…";
   else if (!g.ready) status = "Đang chờ bạn vào phòng…";
   else if (result)
     status = result === 3 ? "Hòa!" : names[result - 1] + " thắng!";
-  else if (mode === "local") status = "Lượt của " + mark(turn);
+  else if (mode === "local") status = "Lượt của " + (turn === 1 ? "X" : "O");
   else if (turn === seat) status = "Đến lượt bạn";
   else status = online ? "Lượt đối thủ" : "Máy đang nghĩ…";
-  if (online && result && g.votes.length && !voted)
-    status = "Đối thủ muốn tái đấu";
+  if (
+    online &&
+    !g.closed &&
+    result &&
+    g.votes.length &&
+    !g.votes.includes(seat)
+  )
+    status = "Có lời mời tái đấu";
   if ($("status").textContent !== status) $("status").textContent = status;
 }
 function start(g) {
+  clearEnd();
   clearTimeout(botTimer);
   dialog.close();
   game = g;
   $("menu").hidden = true;
   $("match").hidden = false;
-  paint();
+  paint(true);
   if (g.room) {
     store.set("seat:" + g.room, g.token);
     history.replaceState(null, "", "?room=" + g.room);
@@ -248,7 +278,7 @@ $("local").onclick = () => offline("local");
 function move(i) {
   const g = game,
     state = analyze(g.moves);
-  if (!allowed(g, state) || state.board[i]) return;
+  if (!allowed(g, state) || state.board.has(i)) return;
   beep(state.turn === 1 ? 710 : 510);
   if (g.room) {
     send(g, "move", i);
@@ -271,9 +301,12 @@ $("undo").onclick = () => {
   m.splice(-(game.mode === "bot" && m.length % 2 === 0 ? 2 : 1));
   paint();
 };
-$("again").onclick = () =>
-  game.room ? send(game, "again") : offline(game.mode);
+$("again").onclick = () => {
+  clearTimeout(resultTimer);
+  showEnd(game, false);
+};
 function home() {
+  clearEnd();
   clearTimeout(botTimer);
   watcher?.close();
   watcher = null;
@@ -290,27 +323,42 @@ function back() {
     (!game.room && (!game.moves.length || analyze(game.moves).result))
   )
     return home();
+  if (game.checked) {
+    clearTimeout(resultTimer);
+    showEnd(game, false);
+    return;
+  }
   popup(
     game.room ? "Rời phòng?" : "Dừng ván cờ?",
-    "<p>" +
-      (game.room
-        ? "Phòng sẽ đóng với cả hai người."
-        : "Ván hiện tại sẽ kết thúc.") +
-      '</p><button class="primary" id="exit">' +
-      (game.room ? "Rời phòng" : "Dừng chơi") +
-      "</button>",
+    `
+  <div class="exit-panel">
+   <i data-lucide="log-out"></i>
+   <p>${game.room ? "Phòng sẽ đóng với cả hai người." : "Bạn sẽ mất ván đang chơi."}</p>
+   <button class="primary" id="stay"><i data-lucide="play"></i>Tiếp tục chơi</button>
+   <button id="exit" class="secondary"><i data-lucide="house"></i>Về trang chủ</button>
+  </div>`,
   );
-  $("exit").onclick = async () => {
-    const g = game;
-    if (g.room) {
-      $("exit").disabled = true;
-      try {
-        await rpc("leave", g.token, g.room);
-        if (game === g) watcher.notify();
-      } catch {}
+  icons();
+  $("stay").onclick = () => dialog.close();
+  $("stay").focus();
+  $("exit").onclick = () => exitGame(game);
+}
+async function exitGame(g) {
+  if (!g || g.leaving) return;
+  g.leaving = true;
+  stopMusic();
+  if (g.room && !g.closed) {
+    const action = $("exit") || $("return");
+    if (action) action.disabled = true;
+    try {
+      await rpc("leave", g.token, g.room);
+      if (game === g) watcher.notify();
+    } catch (e) {
+      if (game === g && e.message !== "NO_ROOM")
+        toast("Không thể đóng phòng, phòng sẽ tự hết hạn.");
     }
-    if (game === g) home();
-  };
+  }
+  if (game === g) home();
 }
 $("brand").onclick = $("back").onclick = back;
 function onlineMenu(code = "") {
@@ -384,14 +432,15 @@ function apply(g, data) {
   const changed = g.rev !== data.rev || g.lost;
   if (!g.ready && data.ready && $("roomcode")) dialog.close();
   if (data.moves.length > g.moves.length && !g.busy) beep(550);
+  const newRound = g.round !== data.round;
   Object.assign(g, data, { lost: false });
-  if (changed) paint();
+  if (changed) paint(newRound);
 }
 function closed(g) {
   if (game !== g || g.closed) return;
   g.closed = true;
   watcher.close();
-  dialog.close();
+  if (!$("finish")) dialog.close();
   paint();
 }
 function disconnected(g, e) {
@@ -423,7 +472,7 @@ async function sync(g) {
   }
 }
 async function send(g, action, cell) {
-  if (g.busy) return;
+  if (g.busy || g.leaving) return;
   g.busy = true;
   const before = g.rev;
   if (action === "move") g.moves.push(cell);
