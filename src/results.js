@@ -1,4 +1,5 @@
 import { markHTML, skinById } from "./cosmetics.js";
+import { levelById } from "./ai.js";
 import { startResultFX, stopResultFX } from "./fx.js";
 
 const $ = (id) => document.getElementById(id);
@@ -62,12 +63,14 @@ export function resultView({
     (win ? " is-win" : " is-lose lose-" + skin.loseEffect);
   const mark =
     result === 3 ? "" : markHTML(result === 1 ? 1 : 2, winnerSkin, false);
+  const lvlTag =
+    g.mode === "bot" && g.level ? "<b></b>" + levelById(g.level).name : "";
   popup(
     title,
     `<div class="${finishClass}" id="finish">
    <div class="prize"><img src="${illustration}" alt=""></div>
    ${badge}
-   <div class="summary">${mark}<span>${result === 3 ? "Hòa" : result === 1 ? "X thắng" : "O thắng"}</span><b></b>${g.moves.length} nước đi</div>
+   <div class="summary">${mark}<span>${result === 3 ? "Hòa" : result === 1 ? "X thắng" : "O thắng"}</span><b></b>${g.moves.length} nước đi${lvlTag}</div>
    <div id="vote" role="status"></div>
    ${
      demo

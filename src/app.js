@@ -52,7 +52,8 @@ import {
   resultView,
   refreshResult,
 } from "./results.js";
-import { analyze, bot } from "./game.js";
+import { analyze } from "./game.js";
+import { LEVELS, levelById, bestMove } from "./ai.js";
 import { rpc, watch } from "./rooms.js";
 
 const $ = (id) => document.getElementById(id);
@@ -107,6 +108,9 @@ let audio,
   activeTheme = themeById(store.get("theme")).id,
   skinX = skinById(store.get("skinX")).id,
   skinO = skinById(store.get("skinO")).id,
+  botLevel = levelById(store.get("botLevel")).id,
+  botWorker = null,
+  botReqId = 0,
   studioTab = "themes",
   skinTarget = "both",
   confirmMode =
@@ -391,6 +395,64 @@ function openStudio(tab = studioTab) {
 $("customize").onclick = () => openStudio();
 $("match-customize").onclick = () => openStudio();
 let resultTimer;
+let botBusy = false;
+function cancelBot() {
+  clearTimeout(botTimer);
+  botReqId++;
+  if (botBusy && botWorker) {
+    botWorker.terminate();
+    botWorker = null;
+  }
+  botBusy = false;
+}
+function computeBotMove(moves, level) {
+  const id = ++botReqId;
+  const started = performance.now();
+  botBusy = true;
+  return new Promise((resolve) => {
+    const finish = (choice) => {
+      if (id !== botReqId) return resolve(null);
+      botBusy = false;
+      const wait = Math.max(0, 260 - (performance.now() - started));
+      if (wait > 10) {
+        botTimer = setTimeout(
+          () => resolve(id === botReqId ? choice : null),
+          wait,
+        );
+      } else {
+        resolve(choice);
+      }
+    };
+    if (typeof Worker !== "undefined") {
+      try {
+        if (!botWorker) {
+          botWorker = new Worker(new URL("./ai.worker.js", import.meta.url), {
+            type: "module",
+          });
+        }
+        const onMsg = (e) => {
+          if (e.data?.id !== id) return;
+          botWorker.removeEventListener("message", onMsg);
+          botWorker.removeEventListener("error", onErr);
+          finish(e.data.move);
+        };
+        const onErr = () => {
+          botWorker?.removeEventListener("message", onMsg);
+          botWorker?.removeEventListener("error", onErr);
+          botWorker = null;
+          finish(bestMove(moves, level));
+        };
+        botWorker.addEventListener("message", onMsg);
+        botWorker.addEventListener("error", onErr);
+        botWorker.postMessage({ id, moves, level });
+        return;
+      } catch {
+        botWorker = null;
+      }
+    }
+    botTimer = setTimeout(() => finish(bestMove(moves, level)), 260);
+  });
+}
 function clearEnd() {
   clearTimeout(resultTimer);
   stopMusic();
@@ -414,7 +476,7 @@ function showEnd(g, first) {
     play: () => {
       stopMusic();
       if (g.room) send(g, "again");
-      else offline(g.mode);
+      else offline(g.mode, g.level);
     },
     leave: () => exitGame(g),
     music: first && !muted,
@@ -445,18 +507,19 @@ function paint(reset = false) {
   const { turn, last } = state;
   const result = state.result || g.result || 0;
   const online = mode === "online";
+  const lvl = g.mode === "bot" ? levelById(g.level) : null;
   const names =
     mode === "local"
       ? ["Người chơi 1", "Người chơi 2"]
       : mode === "bot"
-        ? ["Bạn", "Máy"]
+        ? ["Bạn", "Máy (" + lvl.name + ")"]
         : seat === 1
           ? ["Bạn", g.ready ? "Đối thủ" : "Đang chờ…"]
           : ["Đối thủ", "Bạn"];
   $("title").textContent = online
     ? "Phòng " + room
     : mode === "bot"
-      ? "Đấu với máy"
+      ? "Máy · " + lvl.name
       : "Hai người";
   $("undo").hidden = online;
   $("undo").disabled = !moves.length || !!result;
@@ -496,7 +559,11 @@ function paint(reset = false) {
     status = result === 3 ? "Hòa!" : names[result - 1] + " thắng!";
   else if (mode === "local") status = "Lượt của " + (turn === 1 ? "X" : "O");
   else if (turn === seat) status = "Đến lượt bạn";
-  else status = online ? "Lượt đối thủ" : "Máy đang nghĩ…";
+  else status = online
+    ? "Lượt đối thủ"
+    : g.level === "extreme"
+      ? "Máy đang tính sâu…"
+      : "Máy đang nghĩ…";
   if (
     online &&
     !g.closed &&
@@ -509,7 +576,7 @@ function paint(reset = false) {
 }
 function start(g) {
   clearEnd();
-  clearTimeout(botTimer);
+  cancelBot();
   dialog.close();
   game = g;
   $("menu").hidden = true;
@@ -522,10 +589,34 @@ function start(g) {
     if (!g.ready) invite();
   }
 }
-function offline(mode) {
-  start({ mode, moves: [], seat: mode === "bot" ? 1 : 0, ready: true });
+function offline(mode, level = botLevel) {
+  start({
+    mode,
+    level: mode === "bot" ? levelById(level).id : null,
+    moves: [],
+    seat: mode === "bot" ? 1 : 0,
+    ready: true,
+  });
 }
-$("bot").onclick = () => offline("bot");
+function botMenu() {
+  const cards = LEVELS.map(
+    (l) => `<button type="button" class="level-card ${l.tone}${l.id === botLevel ? " selected" : ""}" data-bot-level="${l.id}">
+      <span class="level-icon">${l.badge}</span>
+      <span class="level-info"><strong>${l.name}</strong><span>${l.desc}</span></span>
+      <i data-lucide="arrow-right"></i>
+    </button>`,
+  ).join("");
+  popup("Chọn độ khó", `<div class="levels">${cards}</div>`);
+  icons();
+  dialog.querySelectorAll("[data-bot-level]").forEach((btn) => {
+    btn.onclick = () => {
+      botLevel = btn.dataset.botLevel;
+      store.set("botLevel", botLevel);
+      offline("bot", botLevel);
+    };
+  });
+}
+$("bot").onclick = botMenu;
 $("local").onclick = () => offline("local");
 function move(i) {
   const g = game,
@@ -539,16 +630,16 @@ function move(i) {
   g.moves.push(i);
   paint();
   if (g.mode === "bot" && !analyze(g.moves).result) {
-    botTimer = setTimeout(() => {
-      if (g !== game) return;
-      g.moves.push(bot(g.moves));
+    computeBotMove([...g.moves], g.level).then((choice) => {
+      if (!choice || g !== game || analyze(g.moves).result) return;
+      g.moves.push(choice);
       beep(510, 2, skinO);
       paint();
-    }, 360);
+    });
   }
 }
 $("undo").onclick = () => {
-  clearTimeout(botTimer);
+  cancelBot();
   const m = game.moves;
   m.splice(-(game.mode === "bot" && m.length % 2 === 0 ? 2 : 1));
   paint();
@@ -560,7 +651,7 @@ $("again").onclick = () => {
 function home() {
   cancelPending();
   clearEnd();
-  clearTimeout(botTimer);
+  cancelBot();
   watcher?.close();
   watcher = null;
   game = null;

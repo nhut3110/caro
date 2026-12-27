@@ -65,6 +65,8 @@ try {
   await a.click("#back");
   await a.click("#exit");
   await b.tap("#bot");
+  await b.waitForSelector("[data-bot-level=\"hard\"]");
+  await b.tap("[data-bot-level=\"hard\"]");
   // Verify mobile board fills viewport height and cells are touch-friendly (>= 32px)
   const mobileBoard = await b.locator("#board").boundingBox();
   const mobileCell = await cell(b, 112).boundingBox();

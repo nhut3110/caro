@@ -2102,3 +2102,76 @@ dialog:has(.studio) #popup h2 {
     border-radius: 15px;
   }
 }
+
+/* ---------- Bot Difficulty Picker ---------- */
+.levels {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.level-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 13px 15px;
+  border-radius: 18px;
+  border: 2px solid var(--edge);
+  background: #ffffff;
+  box-shadow: 0 4px 0 var(--shade);
+  text-align: left;
+  color: #182e55;
+}
+.level-card.selected {
+  background: color-mix(in srgb, var(--edge) 28%, white);
+  border-color: var(--tone);
+}
+.level-card.green {
+  --tone: #10b981;
+  --edge: #b7f0da;
+  --shade: #8fe3c5;
+}
+.level-card.purple {
+  --tone: #8b5cf6;
+  --edge: #ddd0ff;
+  --shade: #c2adff;
+}
+.level-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  font-size: 21px;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--edge) 50%, white);
+}
+.level-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.level-info strong {
+  font-size: 16px;
+  font-weight: 800;
+  color: #182e55;
+}
+.level-info span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #5b7496;
+}
+.level-card > svg {
+  margin-left: auto;
+  width: 18px;
+  height: 18px;
+  stroke: var(--tone);
+  stroke-width: 2.8;
+  flex-shrink: 0;
+}
+@media (hover: hover) {
+  .level-card:hover {
+    transform: translateY(-2px);
+  }
+}
