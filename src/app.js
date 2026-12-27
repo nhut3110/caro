@@ -387,12 +387,17 @@ function apply(g, data) {
   Object.assign(g, data, { lost: false });
   if (changed) paint();
 }
+function closed(g) {
+  if (game !== g || g.closed) return;
+  g.closed = true;
+  watcher.close();
+  dialog.close();
+  paint();
+}
 function disconnected(g, e) {
   if (game !== g) return;
   if (["NO_ROOM", "NO_SEAT"].includes(e.message)) {
-    g.closed = true;
-    watcher.close();
-    dialog.close();
+    return closed(g);
   } else g.lost = true;
   paint();
 }
@@ -404,7 +409,9 @@ async function sync(g) {
   }
   g.syncing = true;
   try {
-    apply(g, await rpc("sync", g.token, g.room));
+    const data = await rpc("sync", g.token, g.room);
+    if (data.closed) closed(g);
+    else apply(g, data);
   } catch (e) {
     disconnected(g, e);
   } finally {

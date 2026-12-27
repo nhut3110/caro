@@ -14,7 +14,7 @@ async function page(mobile = false) {
   p.setDefaultTimeout(10000);
   p.on("pageerror", (e) => errors.push(e.message));
   p.on("console", (e) => {
-    if (e.type() === "error") console.error(e.text().slice(0, 110));
+    if (e.type() === "error") errors.push(e.text().slice(0, 110));
   });
   return p;
 }

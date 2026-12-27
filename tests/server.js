@@ -9,7 +9,7 @@ try {
   g = await call("join", o);
   assert.equal(g.seat, 2);
   await assert.rejects(call("join", z), /FULL_ROOM/);
-  await assert.rejects(call("sync", z), /NO_SEAT/);
+  assert.deepEqual(await call("sync", z), { closed: true });
   await assert.rejects(call("move", o, 1), /INVALID_MOVE/);
   await assert.rejects(call("move", x, 225), /INVALID_MOVE/);
   const results = await Promise.allSettled([
@@ -32,4 +32,4 @@ try {
 } finally {
   await call("leave", x);
 }
-await assert.rejects(call("sync", o), /NO_ROOM/);
+assert.deepEqual(await call("sync", o), { closed: true });
