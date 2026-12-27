@@ -499,11 +499,18 @@ function tickAmbient(now) {
   ambRaf = requestAnimationFrame(tickAmbient);
 }
 
+let fxEnabled = true;
+
+export function setFXEnabled(on) {
+  fxEnabled = !!on;
+  setAmbient(ambType);
+}
+
 export function setAmbient(type) {
   ambType = type || null;
   cancelAnimationFrame(ambRaf);
   ambRaf = 0;
-  if (!ambType || reducedMotion()) {
+  if (!ambType || !fxEnabled || reducedMotion()) {
     if (ambCtx) ambCtx.clearRect(0, 0, ambW, ambH);
     ambItems = [];
     ambRipples = [];
@@ -1017,7 +1024,7 @@ const presetFor = (skinId) => {
 };
 
 export function burstAt(x, y, owner = 1, skinId = "basic", power = 1) {
-  if (reducedMotion()) return;
+  if (!fxEnabled || reducedMotion()) return;
   ensureFxCanvas();
   const cfg = presetFor(skinId);
   const palette = owner === 1 ? cfg.xColors : cfg.oColors;
@@ -1088,7 +1095,7 @@ export function burstAt(x, y, owner = 1, skinId = "basic", power = 1) {
 }
 
 export function celebrateLine(points, winner = 1, skinId = "basic") {
-  if (reducedMotion() || !points.length) return;
+  if (!fxEnabled || reducedMotion() || !points.length) return;
   ensureFxCanvas();
   const cfg = presetFor(skinId);
   const palette = winner === 1 ? cfg.xColors : cfg.oColors;
@@ -1296,13 +1303,20 @@ export function startResultFX(container, win, skinId = "basic") {
 }
 
 // ---------- 4. Skin-Flavored WebAudio Synth ----------
-export function playSkinSound(audio, kind, owner = 1, skinId = "basic") {
-  if (!audio) return;
+export function playSkinSound(
+  audio,
+  kind,
+  owner = 1,
+  skinId = "basic",
+  volScale = 1,
+) {
+  if (!audio || volScale <= 0.001) return;
   try {
     const skin = skinById(skinId);
     const style = skin.sound?.style || "basic";
     const t = audio.currentTime;
     const tone = (freq, endFreq, dur, wave = "sine", vol = 0.08, delay = 0) => {
+      const scaled = Math.max(0.0005, vol * volScale);
       const osc = audio.createOscillator();
       const gain = audio.createGain();
       osc.type = wave;
@@ -1312,7 +1326,7 @@ export function playSkinSound(audio, kind, owner = 1, skinId = "basic") {
         t + delay + dur * 0.82,
       );
       gain.gain.setValueAtTime(0.0001, t + delay);
-      gain.gain.linearRampToValueAtTime(vol, t + delay + 0.01);
+      gain.gain.linearRampToValueAtTime(scaled, t + delay + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + delay + dur);
       osc.connect(gain).connect(audio.destination);
       osc.start(t + delay);

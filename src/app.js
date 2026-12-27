@@ -1,5 +1,6 @@
 import "./style.css";
 import "./themes.css";
+import QRCode from "qrcode";
 import {
   createIcons,
   BookOpen,
@@ -22,7 +23,6 @@ import {
   Check,
   ZoomIn,
   ZoomOut,
-  ShieldCheck,
   Palette,
   Sparkles,
   Grid2x2,
@@ -30,6 +30,10 @@ import {
   CloudRain,
   Maximize2,
   Minimize2,
+  Settings,
+  QrCode,
+  Copy,
+  Share2,
 } from "lucide";
 import {
   setupBoard,
@@ -39,6 +43,7 @@ import {
   setZoom,
   initZoom,
   setSkins,
+  setBoardPrefs,
 } from "./board.js";
 import {
   THEMES,
@@ -48,8 +53,15 @@ import {
   skinById,
   markHTML,
   mountSkinDefs,
+  preloadSkin,
 } from "./cosmetics.js";
-import { setAmbient, burstAt, playSkinSound, stopResultFX } from "./fx.js";
+import {
+  setAmbient,
+  setFXEnabled,
+  burstAt,
+  playSkinSound,
+  stopResultFX,
+} from "./fx.js";
 import { applyThemeDecor } from "./theme-decor.js";
 import {
   prepareMusic,
@@ -60,6 +72,17 @@ import {
 import { analyze } from "./game.js";
 import { LEVELS, levelById, bestMove } from "./ai.js";
 import { rpc, watch } from "./rooms.js";
+import {
+  LANGS,
+  initLang,
+  getLang,
+  setLang,
+  t,
+  themeLabel,
+  skinLabel,
+  skinCatLabel,
+  levelLabel,
+} from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 const icons = () =>
@@ -85,7 +108,6 @@ const icons = () =>
       Check,
       ZoomIn,
       ZoomOut,
-      ShieldCheck,
       Palette,
       Sparkles,
       Grid2x2,
@@ -93,6 +115,10 @@ const icons = () =>
       CloudRain,
       Maximize2,
       Minimize2,
+      Settings,
+      QrCode,
+      Copy,
+      Share2,
     },
   });
 const dialog = document.querySelector("dialog");
@@ -110,8 +136,28 @@ const store = {
     } catch {}
   },
 };
+
+// Initialize language first
+initLang(store.get("lang"));
+
+// Core user preferences (persisted in localStorage)
+const legacyMuted = store.get("mute") === "1";
 let audio,
-  muted = store.get("mute") === "1",
+  sfxOn = store.get("sfx") !== null ? store.get("sfx") === "1" : !legacyMuted,
+  musicOn =
+    store.get("music") !== null ? store.get("music") === "1" : !legacyMuted,
+  masterVol =
+    store.get("vol") !== null
+      ? Math.max(0, Math.min(100, Number(store.get("vol")) || 0))
+      : 80,
+  autoFollow = store.get("autofollow") !== "0",
+  highlightLast = store.get("highlight") !== "0",
+  hapticsOn = store.get("haptics") !== "0",
+  fxEnabled = store.get("fx") !== "0",
+  defaultCellSize =
+    store.get("cellSize") !== null
+      ? Math.max(1, Math.min(3, Number(store.get("cellSize")) || 2))
+      : 2,
   activeTheme = themeById(store.get("theme")).id,
   skinX = skinById(store.get("skinX")).id,
   skinO = skinById(store.get("skinO")).id,
@@ -130,7 +176,20 @@ let audio,
   game,
   watcher,
   loading = false;
+
 mountSkinDefs();
+
+function volScale() {
+  return masterVol / 100;
+}
+
+function haptic(pattern = 10) {
+  if (!hapticsOn) return;
+  try {
+    navigator.vibrate?.(pattern);
+  } catch {}
+}
+
 function updatePlayerMarks() {
   const p1 = $("p1"),
     p2 = $("p2");
@@ -138,17 +197,20 @@ function updatePlayerMarks() {
   p1.firstElementChild.outerHTML = markHTML(1, skinX, false);
   p2.firstElementChild.outerHTML = markHTML(2, skinO, false);
 }
+
 function applyTheme(id) {
-  const t = themeById(id);
-  activeTheme = t.id;
-  store.set("theme", t.id);
-  if (t.id === "classic") document.documentElement.removeAttribute("data-theme");
-  else document.documentElement.dataset.theme = t.id;
+  const th = themeById(id);
+  activeTheme = th.id;
+  store.set("theme", th.id);
+  if (th.id === "classic")
+    document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.dataset.theme = th.id;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta && t.metaColor) meta.setAttribute("content", t.metaColor);
-  applyThemeDecor(t.id);
-  setAmbient(t.ambient);
+  if (meta && th.metaColor) meta.setAttribute("content", th.metaColor);
+  applyThemeDecor(th.id);
+  setAmbient(th.ambient);
 }
+
 function isFullscreenActive() {
   return !!(
     document.fullscreenElement ||
@@ -156,10 +218,11 @@ function isFullscreenActive() {
     document.body.classList.contains("immersive")
   );
 }
+
 function fullscreenUI() {
   const active = isFullscreenActive();
   const icon = active ? "minimize-2" : "maximize-2";
-  const label = active ? "Thoát toàn màn hình" : "Toàn màn hình";
+  const label = active ? t("navExitFullscreen") : t("navFullscreen");
   for (const id of ["fullscreen", "match-fullscreen"]) {
     const btn = $(id);
     if (!btn) continue;
@@ -168,8 +231,14 @@ function fullscreenUI() {
     btn.title = label;
     btn.classList.toggle("on", active);
   }
+  const setFsBtn = $("set-fullscreen");
+  if (setFsBtn) {
+    setFsBtn.textContent = active ? t("setFullscreenOn") : t("setFullscreenOff");
+    setFsBtn.classList.toggle("on", active);
+  }
   icons();
 }
+
 async function toggleFullscreen() {
   const docEl = document.documentElement;
   const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
@@ -197,18 +266,50 @@ async function toggleFullscreen() {
   // iOS Safari fallback: immersive full-viewport mode
   document.body.classList.add("immersive");
   fullscreenUI();
-  toast("Chế độ tập trung · Thêm ra Màn hình chính để full 100%");
+  toast(t("focusToast"));
 }
+
 document.addEventListener("fullscreenchange", fullscreenUI);
 document.addEventListener("webkitfullscreenchange", fullscreenUI);
 $("fullscreen").onclick = $("match-fullscreen").onclick = toggleFullscreen;
-fullscreenUI();
+
+function applyI18n() {
+  document.documentElement.lang = getLang();
+  document.title = t("docTitle");
+  $("brand").ariaLabel = t("homeAria");
+  $("customize").ariaLabel = $("customize").title = t("navThemeAria");
+  $("customize").querySelector("span").textContent = t("navTheme");
+  $("settings").ariaLabel = $("settings").title = t("navSettings");
+  $("settings").querySelector("span").textContent = t("navSettings");
+  $("how").ariaLabel = $("how").title = t("navHow");
+  $("how").querySelector("span").textContent = t("navHow");
+  $("hero-title").textContent = t("heroTitle");
+  $("online").querySelector("strong").textContent = t("modeOnline");
+  $("bot").querySelector("strong").textContent = t("modeBot");
+  $("local").querySelector("strong").textContent = t("modeLocal");
+  $("back").ariaLabel = t("backAria");
+  $("match-customize").ariaLabel = $("match-customize").title =
+    t("navThemeAria");
+  $("match-settings").ariaLabel = $("match-settings").title = t("navSettings");
+  $("undo").ariaLabel = $("undo").title = t("undo");
+  $("copy").ariaLabel = $("copy").title = t("inviteBtnTitle");
+  $("zoom-out").ariaLabel = $("zoom-out").title = t("zoomOut");
+  $("zoom-in").ariaLabel = $("zoom-in").title = t("zoomIn");
+  $("again").textContent = t("playAgain");
+  $("cancel-move").ariaLabel = t("cancel");
+  $("cancel-move").querySelector("span").textContent = t("cancel");
+  $("confirm-move").querySelector("span").textContent = t("confirmCell");
+  $("dialog-close").ariaLabel = t("closeAria");
+  fullscreenUI();
+  if (game) paint(false);
+}
 
 function revealView(el) {
   el.classList.remove("view-enter");
   void el.offsetWidth;
   el.classList.add("view-enter");
 }
+
 let closeTimer;
 function closeDialog() {
   if (!dialog.open || dialog.classList.contains("closing")) return;
@@ -223,16 +324,20 @@ function closeDialog() {
     if (dialog.open) dialog.close();
   }, 150);
 }
+
 function applySkins(xId, oId) {
   skinX = skinById(xId).id;
   skinO = skinById(oId).id;
+  preloadSkin(skinX);
+  preloadSkin(skinO);
   store.set("skinX", skinX);
   store.set("skinO", skinO);
   setSkins(skinX, skinO);
   updatePlayerMarks();
 }
-function ensureAudio() {
-  if (muted) return null;
+
+function ensureAudio(allowEvenIfSfxOff = false) {
+  if ((!sfxOn && !allowEvenIfSfxOff) || masterVol <= 0) return null;
   try {
     audio ??= new AudioContext();
     prepareMusic(audio);
@@ -242,61 +347,30 @@ function ensureAudio() {
     return null;
   }
 }
-function confirmUI() {
-  const btn = $("confirm-toggle");
-  btn.classList.toggle("on", confirmMode);
-  btn.setAttribute("aria-pressed", String(confirmMode));
-  btn.title = confirmMode
-    ? "Xác nhận 2 chạm: Đang bật (hạn chế bấm nhầm)"
-    : "Xác nhận 2 chạm: Đang tắt (chạm 1 lần để đánh)";
-  btn.ariaLabel = btn.title;
-}
-confirmUI();
-$("confirm-toggle").onclick = () => {
-  confirmMode = !confirmMode;
-  store.set("confirm", confirmMode ? "1" : "0");
-  if (!confirmMode) cancelPending();
-  confirmUI();
-  toast(
-    confirmMode
-      ? "Đã bật xác nhận 2 chạm để tránh bấm nhầm"
-      : "Đã chuyển sang chạm 1 lần để đánh",
-  );
-};
-function soundUI() {
-  $("sound").innerHTML =
-    '<i data-lucide="' + (muted ? "volume-x" : "volume-2") + '"></i>';
-  $("sound").ariaLabel = muted ? "Bật âm thanh" : "Tắt âm thanh";
-  icons();
-}
-soundUI();
+
 function beep(freq = 630, owner = 1, skinId = "basic") {
+  if (!sfxOn || masterVol <= 0) return;
   const ctx = ensureAudio();
   if (!ctx) return;
+  const vs = volScale();
   if (skinId && skinId !== "basic") {
-    playSkinSound(ctx, "move", owner, skinId);
+    playSkinSound(ctx, "move", owner, skinId, vs);
     return;
   }
   try {
     const osc = ctx.createOscillator(),
       gain = ctx.createGain(),
-      t = ctx.currentTime;
-    osc.frequency.setValueAtTime(freq, t);
-    osc.frequency.exponentialRampToValueAtTime(freq * 0.5, t + 0.09);
-    gain.gain.setValueAtTime(0.095, t);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+      now = ctx.currentTime;
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.5, now + 0.09);
+    gain.gain.setValueAtTime(Math.max(0.0005, 0.095 * vs), now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
     osc.connect(gain).connect(ctx.destination);
     osc.start();
-    osc.stop(t + 0.15);
+    osc.stop(now + 0.15);
   } catch {}
 }
-$("sound").onclick = () => {
-  muted = !muted;
-  store.set("mute", muted ? "1" : "0");
-  if (muted) stopMusic();
-  soundUI();
-  beep();
-};
+
 function popup(title, body) {
   clearTimeout(closeTimer);
   dialog.classList.remove("closing");
@@ -304,20 +378,156 @@ function popup(title, body) {
     "<h2>" + title + "</h2>" + body + '<p role="alert" id="error"></p>';
   if (!dialog.open) dialog.showModal();
 }
+
 function toast(message) {
   clearTimeout(timer);
-  if (dialog.open) {
+  if (dialog.open && $("error")) {
     $("error").textContent = message;
     return;
   }
   $("toast").textContent = message;
   timer = setTimeout(() => ($("toast").textContent = ""), 2800);
 }
-$("how").onclick = () =>
+
+$("how").onclick = () => popup(t("rulesTitle"), t("rulesHtml"));
+
+// ---------- Comprehensive Game Settings Modal ----------
+function openSettings() {
+  const instantOn = !confirmMode;
+  const langPills = LANGS.map(
+    (l) =>
+      `<button type="button" class="lang-chip${getLang() === l.id ? " active" : ""}" data-lang-pick="${l.id}">${l.label}</button>`,
+  ).join("");
+  const row = (id, title, desc, checked) => `
+    <label class="set-row" for="${id}">
+      <span class="set-text"><strong>${title}</strong><small>${desc}</small></span>
+      <input type="checkbox" class="set-switch" id="${id}"${checked ? " checked" : ""}>
+    </label>`;
+
   popup(
-    "Luật chơi",
-    "<p>Hai bên lần lượt đặt một quân vào ô trống trên bàn cờ. X đi trước.</p><p>Ai có ít nhất 5 quân liền nhau theo hàng ngang, dọc hoặc chéo sẽ thắng, kể cả khi bị chặn hai đầu.</p><p>Kéo bàn cờ để di chuyển, chụm hai ngón hoặc nhấn nút +/- để thu phóng. Trên điện thoại, chạm lần 1 để ngắm ô, chạm lần 2 hoặc bấm <strong>Đánh ô này</strong> để xác nhận (có thể bật/tắt ở nút khiên phía trên).</p>",
+    t("settingsTitle"),
+    `<div class="settings">
+      <div class="set-group">
+        <div class="set-heading">${t("setSecPlay")}</div>
+        ${row("set-instant", t("setInstantTitle"), t("setInstantDesc"), instantOn)}
+        ${row("set-autofollow", t("setAutoFollowTitle"), t("setAutoFollowDesc"), autoFollow)}
+        ${row("set-highlight", t("setHighlightTitle"), t("setHighlightDesc"), highlightLast)}
+        ${row("set-haptic", t("setHapticTitle"), t("setHapticDesc"), hapticsOn)}
+      </div>
+
+      <div class="set-group">
+        <div class="set-heading">${t("setSecAudio")}</div>
+        ${row("set-sfx", t("setSoundTitle"), t("setSoundDesc"), sfxOn)}
+        ${row("set-music", t("setMusicTitle"), t("setMusicDesc"), musicOn)}
+        <div class="set-row set-vol-row">
+          <span class="set-text"><strong>${t("setVolumeTitle")}</strong></span>
+          <div class="vol-ctrl">
+            <input type="range" id="set-volume" min="0" max="100" step="5" value="${masterVol}" aria-label="${t("setVolumeTitle")}">
+            <b id="set-vol-val">${masterVol}%</b>
+          </div>
+        </div>
+      </div>
+
+      <div class="set-group">
+        <div class="set-heading">${t("setSecDisplay")}</div>
+        ${row("set-fx", t("setFxTitle"), t("setFxDesc"), fxEnabled)}
+        <div class="set-row">
+          <span class="set-text"><strong>${t("setZoomTitle")}</strong></span>
+          <div class="seg-group">
+            <button type="button" class="seg-btn${defaultCellSize === 1 ? " active" : ""}" data-cell-size="1">${t("setZoomSm")}</button>
+            <button type="button" class="seg-btn${defaultCellSize === 2 ? " active" : ""}" data-cell-size="2">${t("setZoomMd")}</button>
+            <button type="button" class="seg-btn${defaultCellSize === 3 ? " active" : ""}" data-cell-size="3">${t("setZoomLg")}</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-text"><strong>${t("setFullscreenTitle")}</strong><small>${t("setFullscreenDesc")}</small></span>
+          <button type="button" class="seg-btn${isFullscreenActive() ? " active on" : ""}" id="set-fullscreen">${isFullscreenActive() ? t("setFullscreenOn") : t("setFullscreenOff")}</button>
+        </div>
+      </div>
+
+      <div class="set-group">
+        <div class="set-heading">${t("setSecLang")}</div>
+        <div class="lang-grid">${langPills}</div>
+      </div>
+    </div>`,
   );
+
+  $("set-instant").onchange = (e) => {
+    confirmMode = !e.target.checked;
+    store.set("confirm", confirmMode ? "1" : "0");
+    if (!confirmMode) cancelPending();
+    haptic(8);
+  };
+  $("set-autofollow").onchange = (e) => {
+    autoFollow = e.target.checked;
+    store.set("autofollow", autoFollow ? "1" : "0");
+    setBoardPrefs({ autoFollow });
+  };
+  $("set-highlight").onchange = (e) => {
+    highlightLast = e.target.checked;
+    store.set("highlight", highlightLast ? "1" : "0");
+    setBoardPrefs({ highlightLast });
+  };
+  $("set-haptic").onchange = (e) => {
+    hapticsOn = e.target.checked;
+    store.set("haptics", hapticsOn ? "1" : "0");
+    if (hapticsOn) haptic(14);
+  };
+  $("set-sfx").onchange = (e) => {
+    sfxOn = e.target.checked;
+    store.set("sfx", sfxOn ? "1" : "0");
+    store.set("mute", !sfxOn && !musicOn ? "1" : "0");
+    if (sfxOn) beep(710, 1, skinX);
+  };
+  $("set-music").onchange = (e) => {
+    musicOn = e.target.checked;
+    store.set("music", musicOn ? "1" : "0");
+    store.set("mute", !sfxOn && !musicOn ? "1" : "0");
+    if (!musicOn) stopMusic();
+  };
+  $("set-volume").oninput = (e) => {
+    masterVol = Number(e.target.value);
+    $("set-vol-val").textContent = masterVol + "%";
+    store.set("vol", String(masterVol));
+    if (masterVol === 0) stopMusic();
+  };
+  $("set-volume").onchange = () => {
+    if (sfxOn && masterVol > 0) beep(710, 1, skinX);
+  };
+  $("set-fx").onchange = (e) => {
+    fxEnabled = e.target.checked;
+    store.set("fx", fxEnabled ? "1" : "0");
+    setFXEnabled(fxEnabled);
+  };
+  dialog.querySelectorAll("[data-cell-size]").forEach((btn) => {
+    btn.onclick = () => {
+      defaultCellSize = Number(btn.dataset.cellSize);
+      store.set("cellSize", String(defaultCellSize));
+      store.set("zoom", String(defaultCellSize));
+      setBoardPrefs({ defaultZoom: defaultCellSize });
+      dialog
+        .querySelectorAll("[data-cell-size]")
+        .forEach((b) =>
+          b.classList.toggle("active", Number(b.dataset.cellSize) === defaultCellSize),
+        );
+    };
+  });
+  $("set-fullscreen").onclick = toggleFullscreen;
+  dialog.querySelectorAll("[data-lang-pick]").forEach((btn) => {
+    btn.onclick = () => {
+      const nextLang = btn.dataset.langPick;
+      setLang(nextLang);
+      store.set("lang", nextLang);
+      applyI18n();
+      const scrollTop = dialog.scrollTop;
+      openSettings();
+      dialog.scrollTop = scrollTop;
+    };
+  });
+}
+
+$("settings").onclick = $("match-settings").onclick = openSettings;
+
 dialog.onclick = (e) => {
   if (e.target === dialog && !loading) {
     const b = dialog.getBoundingClientRect();
@@ -347,6 +557,7 @@ dialog.onsubmit = (e) => {
     closeDialog();
   }
 };
+
 setupBoard(move, {
   shouldConfirm: () => confirmMode,
   onPendingChange: (cell) => {
@@ -360,22 +571,31 @@ setupBoard(move, {
     store.set("zoom", String(index));
   },
 });
+
 const savedZoom = store.get("zoom");
 if (savedZoom !== null) initZoom(Number(savedZoom));
+else initZoom(defaultCellSize);
+
+setFXEnabled(fxEnabled);
+setBoardPrefs({ autoFollow, highlightLast });
 applyTheme(activeTheme);
 applySkins(skinX, skinO);
+applyI18n();
+
 $("confirm-move").onclick = confirmPending;
 $("cancel-move").onclick = cancelPending;
 $("zoom-out").onclick = () => setZoom(-1);
 $("zoom-in").onclick = () => setZoom(1);
 
+// ---------- Theme & Skin Studio ----------
 function openStudio(tab = studioTab) {
   studioTab = tab;
-  const themeCards = THEMES.map((t) => {
-    const [bg, cell, line, accent] = t.swatch;
-    const selected = t.id === activeTheme ? " selected" : "";
-    return `<button type="button" class="studio-card${selected}" data-theme-pick="${t.id}">
-      <span class="studio-badge">${t.cat}</span>
+  const themeCards = THEMES.map((th) => {
+    const [bg, cell, line, accent] = th.swatch;
+    const lbl = themeLabel(th);
+    const selected = th.id === activeTheme ? " selected" : "";
+    return `<button type="button" class="studio-card${selected}" data-theme-pick="${th.id}">
+      <span class="studio-badge">${lbl.cat}</span>
       <div class="theme-preview" style="background:${bg}">
         <div class="theme-mini-board" style="border-color:${line};background:${cell}">
           ${Array.from(
@@ -385,7 +605,7 @@ function openStudio(tab = studioTab) {
           ).join("")}
         </div>
       </div>
-      <div class="studio-meta"><strong>${t.name}</strong><span>${t.tag}</span></div>
+      <div class="studio-meta"><strong>${lbl.name}</strong><span>${lbl.tag}</span></div>
     </button>`;
   }).join("");
 
@@ -402,50 +622,51 @@ function openStudio(tab = studioTab) {
       c.id === "all"
         ? SKINS.length
         : SKINS.filter((s) => s.cat === c.id).length;
-    return `<button type="button" class="cat-chip${skinCat === c.id ? " active" : ""}" data-skin-cat="${c.id}">${c.label} <em>${cnt}</em></button>`;
+    return `<button type="button" class="cat-chip${skinCat === c.id ? " active" : ""}" data-skin-cat="${c.id}">${skinCatLabel(c)} <em>${cnt}</em></button>`;
   }).join("");
   const visibleSkins =
     skinCat === "all" ? SKINS : SKINS.filter((s) => s.cat === skinCat);
   const skinCards = visibleSkins
     .map((s) => {
+      const lbl = skinLabel(s);
       const selected = s.id === activeSkinForTarget ? " selected" : "";
       return `<button type="button" class="studio-card${selected}" data-skin-pick="${s.id}">
       <div class="skin-preview">
         ${markHTML(1, s.id, false)}
         ${markHTML(2, s.id, false)}
       </div>
-      <div class="studio-meta"><strong>${s.name}</strong><span>${s.pair}</span></div>
+      <div class="studio-meta"><strong>${lbl.name}</strong><span>${lbl.pair}</span></div>
     </button>`;
     })
     .join("");
 
   const previewSkin = skinTarget === "o" ? skinO : skinX;
   popup(
-    "Giao diện & Skin",
+    t("studioTitle"),
     `<div class="studio">
       <div class="studio-tabs">
-        <button type="button" class="studio-tab${tab === "themes" ? " active" : ""}" id="tab-themes"><i data-lucide="grid-2x2"></i>Bàn cờ</button>
-        <button type="button" class="studio-tab${tab === "skins" ? " active" : ""}" id="tab-skins"><i data-lucide="sparkles"></i>Quân X · O (${SKINS.length})</button>
+        <button type="button" class="studio-tab${tab === "themes" ? " active" : ""}" id="tab-themes"><i data-lucide="grid-2x2"></i>${t("tabThemes")}</button>
+        <button type="button" class="studio-tab${tab === "skins" ? " active" : ""}" id="tab-skins"><i data-lucide="sparkles"></i>${t("tabSkins", { n: SKINS.length })}</button>
       </div>
       ${
         tab === "themes"
           ? `<div class="studio-grid">${themeCards}</div>`
           : `<div class="studio-equipped">
               <div class="equipped-pair">
-                <span>Đang dùng</span>
+                <span>${t("equippedLabel")}</span>
                 ${markHTML(1, skinX, false)}<b>vs</b>${markHTML(2, skinO, false)}
               </div>
               <div class="studio-target">
-                <button type="button" class="studio-pill${skinTarget === "both" ? " active" : ""}" data-target="both">Cả cặp</button>
-                <button type="button" class="studio-pill${skinTarget === "x" ? " active" : ""}" data-target="x">Quân 1</button>
-                <button type="button" class="studio-pill${skinTarget === "o" ? " active" : ""}" data-target="o">Quân 2</button>
+                <button type="button" class="studio-pill${skinTarget === "both" ? " active" : ""}" data-target="both">${t("targetBoth")}</button>
+                <button type="button" class="studio-pill${skinTarget === "x" ? " active" : ""}" data-target="x">${t("targetX")}</button>
+                <button type="button" class="studio-pill${skinTarget === "o" ? " active" : ""}" data-target="o">${t("targetO")}</button>
               </div>
             </div>
             <div class="cat-bar">${catPills}</div>
             <div class="studio-grid">${skinCards}</div>
             <div class="studio-demo">
-              <button type="button" class="secondary" id="demo-win"><i data-lucide="trophy"></i>Thử Thắng</button>
-              <button type="button" class="secondary" id="demo-lose"><i data-lucide="cloud-rain"></i>Thử Thua</button>
+              <button type="button" class="secondary" id="demo-win"><i data-lucide="trophy"></i>${t("demoWin")}</button>
+              <button type="button" class="secondary" id="demo-lose"><i data-lucide="cloud-rain"></i>${t("demoLose")}</button>
             </div>`
       }
     </div>`,
@@ -485,6 +706,7 @@ function openStudio(tab = studioTab) {
       const side = skinTarget === "o" ? 2 : 1;
       burstAt(r.left + r.width / 2, r.top + r.height * 0.4, side, id, 1.15);
       beep(side === 1 ? 710 : 510, side, id);
+      haptic(10);
       const scrollTop = dialog.scrollTop;
       openStudio("skins");
       dialog.scrollTop = scrollTop;
@@ -505,12 +727,13 @@ function openStudio(tab = studioTab) {
         openStudio("skins");
       },
       leave: () => dialog.close(),
-      music: !muted,
+      music: musicOn && masterVol > 0,
+      volume: volScale(),
       skinId: sId,
       winnerSkin: sId,
       onLoseAudio: (id) => {
-        const ctx = ensureAudio();
-        if (ctx) playSkinSound(ctx, "lose", side, id);
+        const ctx = ensureAudio(true);
+        if (ctx && sfxOn) playSkinSound(ctx, "lose", side, id, volScale());
       },
       demo: true,
     });
@@ -520,6 +743,7 @@ function openStudio(tab = studioTab) {
 }
 $("customize").onclick = () => openStudio();
 $("match-customize").onclick = () => openStudio();
+
 let resultTimer;
 let botBusy = false;
 function cancelBot() {
@@ -579,6 +803,7 @@ function computeBotMove(moves, level) {
     botTimer = setTimeout(() => finish(bestMove(moves, level)), 260);
   });
 }
+
 function clearEnd() {
   clearTimeout(resultTimer);
   stopMusic();
@@ -587,12 +812,16 @@ function clearEnd() {
     $("popup").replaceChildren();
   }
 }
+
 function showEnd(g, first) {
   if (game !== g || g.closed || g.busy || !g.checked || g.leaving) return;
   const win = g.checked !== 3 && (!g.seat || g.checked === g.seat);
   const mySide = g.seat || (g.checked === 2 ? 2 : 1);
   const winnerSkin = g.checked === 2 ? skinO : skinX;
   const activeSkin = win ? winnerSkin : mySide === 2 ? skinO : skinX;
+  if (first && win) haptic([20, 40, 35]);
+  const playMusic = first && musicOn && masterVol > 0;
+  if (playMusic) ensureAudio(true);
   resultView({
     g,
     result: g.checked,
@@ -605,16 +834,18 @@ function showEnd(g, first) {
       else offline(g.mode, g.level);
     },
     leave: () => exitGame(g),
-    music: first && !muted,
+    music: playMusic,
+    volume: volScale(),
     skinId: activeSkin,
     winnerSkin,
     onLoseAudio: (id) => {
       const ctx = ensureAudio();
-      if (ctx) playSkinSound(ctx, "lose", mySide, id);
+      if (ctx) playSkinSound(ctx, "lose", mySide, id, volScale());
     },
   });
   refreshResult(g);
 }
+
 function allowed(g, state) {
   return (
     !g.result &&
@@ -626,6 +857,7 @@ function allowed(g, state) {
     (!g.seat || g.seat === state.turn)
   );
 }
+
 function paint(reset = false) {
   const g = game;
   const { moves, mode, room, seat } = g;
@@ -634,19 +866,20 @@ function paint(reset = false) {
   const result = state.result || g.result || 0;
   const online = mode === "online";
   const lvl = g.mode === "bot" ? levelById(g.level) : null;
+  const lvlName = lvl ? levelLabel(lvl).name : "";
   const names =
     mode === "local"
-      ? ["Người chơi 1", "Người chơi 2"]
+      ? [t("player1"), t("player2")]
       : mode === "bot"
-        ? ["Bạn", "Máy (" + lvl.name + ")"]
+        ? [t("you"), t("botName", { level: lvlName })]
         : seat === 1
-          ? ["Bạn", g.ready ? "Đối thủ" : "Đang chờ…"]
-          : ["Đối thủ", "Bạn"];
+          ? [t("you"), g.ready ? t("opponent") : t("waitingFriend")]
+          : [t("opponent"), t("you")];
   $("title").textContent = online
-    ? "Phòng " + room
+    ? room
     : mode === "bot"
-      ? "Máy · " + lvl.name
-      : "Hai người";
+      ? t("matchBotTitle", { level: lvlName })
+      : t("matchLocalTitle");
   $("undo").hidden = online;
   $("undo").disabled = !moves.length || !!result;
   $("copy").hidden = !online;
@@ -659,14 +892,14 @@ function paint(reset = false) {
     );
   }
   paintBoard(state, allowed(g, state) && !result, reset);
-  $("step").textContent = last ? "Nước " + moves.length : "Tâm bàn";
-  $("locate").title = last
-    ? "Về nước " + moves.length + " · " + last
-    : "Về tâm bàn";
+  $("step").textContent = last
+    ? t("moveCount", { n: moves.length })
+    : t("boardCenter");
+  $("locate").title = last ? t("backToMove") + " · " + last : t("boardCenter");
   $("locate").ariaLabel = $("locate").title;
   $("again").hidden = !result || !!g.closed;
   $("again").disabled = !!g.busy;
-  $("again").textContent = "Kết quả";
+  $("again").textContent = t("playAgain");
   if (result && !g.checked && !g.busy && !g.closed) {
     g.checked = result;
     clearTimeout(resultTimer);
@@ -678,18 +911,18 @@ function paint(reset = false) {
   }
   refreshResult(g);
   let status;
-  if (g.closed) status = "Phòng đã đóng";
-  else if (g.lost) status = "Đang kết nối lại…";
-  else if (!g.ready) status = "Đang chờ bạn vào phòng…";
+  if (g.closed) status = t("roomClosed");
+  else if (g.lost) status = t("disconnected");
+  else if (!g.ready) status = t("waitingPlayer");
   else if (result)
-    status = result === 3 ? "Hòa!" : names[result - 1] + " thắng!";
-  else if (mode === "local") status = "Lượt của " + (turn === 1 ? "X" : "O");
-  else if (turn === seat) status = "Đến lượt bạn";
-  else status = online
-    ? "Lượt đối thủ"
-    : g.level === "extreme"
-      ? "Máy đang tính sâu…"
-      : "Máy đang nghĩ…";
+    status =
+      result === 3
+        ? t("draw")
+        : t("winMark", { mark: result === 1 ? "X" : "O" });
+  else if (mode === "local")
+    status = t("turnOf", { mark: turn === 1 ? "X" : "O" });
+  else if (turn === seat) status = t("yourTurn");
+  else status = online ? t("oppTurn") : t("botThinking");
   if (
     online &&
     !g.closed &&
@@ -697,9 +930,10 @@ function paint(reset = false) {
     g.votes.length &&
     !g.votes.includes(seat)
   )
-    status = "Có lời mời tái đấu";
+    status = t("rematchInviteStatus");
   if ($("status").textContent !== status) $("status").textContent = status;
 }
+
 function start(g) {
   clearEnd();
   cancelBot();
@@ -716,6 +950,7 @@ function start(g) {
     if (!g.ready) invite();
   }
 }
+
 function offline(mode, level = botLevel) {
   start({
     mode,
@@ -725,15 +960,17 @@ function offline(mode, level = botLevel) {
     ready: true,
   });
 }
+
 function botMenu() {
-  const cards = LEVELS.map(
-    (l) => `<button type="button" class="level-card ${l.tone}${l.id === botLevel ? " selected" : ""}" data-bot-level="${l.id}">
+  const cards = LEVELS.map((l) => {
+    const lbl = levelLabel(l);
+    return `<button type="button" class="level-card ${l.tone}${l.id === botLevel ? " selected" : ""}" data-bot-level="${l.id}">
       <span class="level-icon">${l.badge}</span>
-      <span class="level-info"><strong>${l.name}</strong><span>${l.desc}</span></span>
+      <span class="level-info"><strong>${lbl.name}</strong><span>${lbl.desc}</span></span>
       <i data-lucide="arrow-right"></i>
-    </button>`,
-  ).join("");
-  popup("Chọn độ khó", `<div class="levels">${cards}</div>`);
+    </button>`;
+  }).join("");
+  popup(t("botPickerTitle"), `<div class="levels">${cards}</div>`);
   icons();
   dialog.querySelectorAll("[data-bot-level]").forEach((btn) => {
     btn.onclick = () => {
@@ -745,11 +982,17 @@ function botMenu() {
 }
 $("bot").onclick = botMenu;
 $("local").onclick = () => offline("local");
+
 function move(i) {
   const g = game,
     state = analyze(g.moves);
   if (!allowed(g, state) || state.board.has(i)) return;
-  beep(state.turn === 1 ? 710 : 510, state.turn, state.turn === 1 ? skinX : skinO);
+  beep(
+    state.turn === 1 ? 710 : 510,
+    state.turn,
+    state.turn === 1 ? skinX : skinO,
+  );
+  haptic(10);
   if (g.room) {
     send(g, "move", i);
     return;
@@ -765,6 +1008,7 @@ function move(i) {
     });
   }
 }
+
 $("undo").onclick = () => {
   cancelBot();
   const m = game.moves;
@@ -775,6 +1019,7 @@ $("again").onclick = () => {
   clearTimeout(resultTimer);
   showEnd(game, false);
 };
+
 function home() {
   cancelPending();
   clearEnd();
@@ -788,6 +1033,7 @@ function home() {
   revealView($("menu"));
   history.replaceState(null, "", "/");
 }
+
 function back() {
   if (
     !game ||
@@ -801,20 +1047,20 @@ function back() {
     return;
   }
   popup(
-    game.room ? "Rời phòng?" : "Dừng ván cờ?",
-    `
-  <div class="exit-panel">
-   <i data-lucide="log-out"></i>
-   <p>${game.room ? "Phòng sẽ đóng với cả hai người." : "Bạn sẽ mất ván đang chơi."}</p>
-   <button class="primary" id="stay"><i data-lucide="play"></i>Tiếp tục chơi</button>
-   <button id="exit" class="secondary"><i data-lucide="house"></i>Về trang chủ</button>
-  </div>`,
+    t("exitTitle"),
+    `<div class="exit-panel">
+     <i data-lucide="log-out"></i>
+     <p>${game.room ? t("exitRoomDesc") : t("exitLocalDesc")}</p>
+     <button class="primary" id="stay"><i data-lucide="play"></i>${t("stayBtn")}</button>
+     <button id="exit" class="secondary"><i data-lucide="house"></i>${t("exitBtn")}</button>
+    </div>`,
   );
   icons();
   $("stay").onclick = () => dialog.close();
   $("stay").focus();
   $("exit").onclick = () => exitGame(game);
 }
+
 async function exitGame(g) {
   if (!g || g.leaving) return;
   g.leaving = true;
@@ -826,17 +1072,17 @@ async function exitGame(g) {
       await rpc("leave", g.token, g.room);
       if (game === g) watcher.notify();
     } catch (e) {
-      if (game === g && e.message !== "NO_ROOM")
-        toast("Không thể đóng phòng, phòng sẽ tự hết hạn.");
+      if (game === g && e.message !== "NO_ROOM") toast(t("errCloseRoom"));
     }
   }
   if (game === g) home();
 }
 $("brand").onclick = $("back").onclick = back;
+
 function onlineMenu(code = "") {
   popup(
-    "Chơi online",
-    '<button class="primary" id="new">Tạo phòng</button><div class="sep">hoặc</div><form id="join"><input id="code" aria-label="Mã phòng" placeholder="Nhập mã phòng" maxlength="6" minlength="6" required autocomplete="off" spellcheck="false"><button class="secondary">Vào phòng</button></form>',
+    t("onlineTitle"),
+    `<button class="primary" id="new">${t("createRoom")}</button><div class="sep">${t("orSep")}</div><form id="join"><input id="code" aria-label="${t("roomCodeAria")}" placeholder="${t("roomCodePlaceholder")}" maxlength="6" minlength="6" required autocomplete="off" spellcheck="false"><button class="secondary">${t("joinRoom")}</button></form>`,
   );
   $("code").value = code;
   $("code").oninput = (e) =>
@@ -848,15 +1094,16 @@ function onlineMenu(code = "") {
   };
 }
 $("online").onclick = () => onlineMenu();
+
 async function enter(room) {
   if (loading) return;
-  if (!navigator.onLine) return toast("Bạn cần kết nối mạng để chơi online.");
+  if (!navigator.onLine) return toast(t("needNetwork"));
   loading = true;
   const controls = [...dialog.querySelectorAll("button,input")];
   controls.forEach((el) => (el.disabled = true));
   const button = room ? $("join").querySelector("button") : $("new");
   const label = button.textContent;
-  button.textContent = "Đang kết nối…";
+  button.textContent = t("connecting");
   try {
     const token = (room && store.get("seat:" + room)) || crypto.randomUUID();
     const data = await rpc(room ? "join" : "create", token, room);
@@ -864,9 +1111,9 @@ async function enter(room) {
   } catch (e) {
     toast(
       {
-        FULL_ROOM: "Phòng đã đủ hai người.",
-        NO_ROOM: "Phòng không tồn tại hoặc đã đóng.",
-      }[e.message] || "Không thể kết nối. Hãy thử lại.",
+        FULL_ROOM: t("errFull"),
+        NO_ROOM: t("errNoRoom"),
+      }[e.message] || t("errConnect"),
     );
   } finally {
     loading = false;
@@ -874,25 +1121,92 @@ async function enter(room) {
     button.textContent = label;
   }
 }
+
+function inviteUrlFor(code) {
+  return location.origin + location.pathname + "?room=" + code;
+}
+
 async function share() {
+  const url = game?.room ? inviteUrlFor(game.room) : location.href;
   try {
-    await navigator.clipboard.writeText(location.href);
-    if (dialog.open) $("share").textContent = "Đã sao chép!";
-    else toast("Đã sao chép liên kết");
+    await navigator.clipboard.writeText(url);
+    const btn = $("share");
+    if (dialog.open && btn) {
+      const span = btn.querySelector("span") || btn;
+      span.textContent = t("copied");
+    } else {
+      toast(t("copiedLinkToast"));
+    }
   } catch {
-    toast("Mã phòng " + game.room);
+    toast(t("roomLabelToast", { code: game.room }));
   }
 }
-function invite() {
-  popup(
-    "Mời bạn chơi",
-    '<p>Mã phòng</p><strong id="roomcode">' +
-      game.room +
-      '</strong><button class="primary" id="share">Sao chép liên kết</button><p>Đang chờ người chơi thứ hai…</p>',
-  );
-  $("share").onclick = share;
+
+async function copyRoomCode() {
+  if (!game?.room) return;
+  try {
+    await navigator.clipboard.writeText(game.room);
+    const btn = $("copy-code");
+    if (btn) {
+      const span = btn.querySelector("span") || btn;
+      span.textContent = t("copied");
+    }
+    toast(t("copiedCodeToast", { code: game.room }));
+  } catch {
+    toast(t("roomLabelToast", { code: game.room }));
+  }
 }
-$("copy").onclick = () => (game.ready ? share() : invite());
+
+async function nativeShare() {
+  if (!game?.room || !navigator.share) return share();
+  try {
+    await navigator.share({
+      title: t("docTitle"),
+      text: t("shareInviteText", { code: game.room }),
+      url: inviteUrlFor(game.room),
+    });
+  } catch {}
+}
+
+async function invite() {
+  if (!game?.room) return;
+  const url = inviteUrlFor(game.room);
+  popup(
+    t("inviteTitle"),
+    `<div class="invite-panel">
+      <div class="qr-card" id="invite-qr" aria-label="QR Code"></div>
+      <p class="qr-hint">${t("inviteQrHint")}</p>
+      <div class="code-box">
+        <span>${t("roomCodeLabel")}</span>
+        <strong id="roomcode">${game.room}</strong>
+      </div>
+      <div class="invite-actions">
+        <button type="button" class="primary" id="share"><i data-lucide="link"></i><span>${t("copyLink")}</span></button>
+        <button type="button" class="secondary" id="copy-code"><i data-lucide="copy"></i><span>${t("copyCode")}</span></button>
+        ${typeof navigator.share === "function" ? `<button type="button" class="secondary" id="native-share"><i data-lucide="share-2"></i><span>${t("shareNative")}</span></button>` : ""}
+      </div>
+      ${game.ready ? "" : `<p class="invite-wait"><i></i>${t("waitingPlayer")}</p>`}
+    </div>`,
+  );
+  icons();
+  $("share").onclick = share;
+  $("copy-code").onclick = copyRoomCode;
+  if ($("native-share")) $("native-share").onclick = nativeShare;
+  try {
+    const svg = await QRCode.toString(url, {
+      type: "svg",
+      margin: 1,
+      width: 168,
+      errorCorrectionLevel: "M",
+      color: { dark: "#182e55", light: "#ffffff" },
+    });
+    const qrEl = $("invite-qr");
+    if (qrEl) qrEl.innerHTML = svg;
+  } catch {}
+}
+
+$("copy").onclick = () => invite();
+
 function apply(g, data) {
   if (
     g !== game ||
@@ -906,11 +1220,13 @@ function apply(g, data) {
   if (data.moves.length > g.moves.length && !g.busy) {
     const mover = data.moves.length % 2 === 1 ? 1 : 2;
     beep(550, mover, mover === 1 ? skinX : skinO);
+    haptic(8);
   }
   const newRound = g.round !== data.round;
   Object.assign(g, data, { lost: false });
   if (changed) paint(newRound);
 }
+
 function closed(g) {
   if (game !== g || g.closed) return;
   g.closed = true;
@@ -918,6 +1234,7 @@ function closed(g) {
   if (!$("finish")) dialog.close();
   paint();
 }
+
 function disconnected(g, e) {
   if (game !== g) return;
   if (["NO_ROOM", "NO_SEAT"].includes(e.message)) {
@@ -925,6 +1242,7 @@ function disconnected(g, e) {
   } else g.lost = true;
   paint();
 }
+
 async function sync(g) {
   if (game !== g || g.closed) return;
   if (g.syncing) {
@@ -946,6 +1264,7 @@ async function sync(g) {
     }
   }
 }
+
 async function send(g, action, cell) {
   if (g.busy || g.leaving) return;
   g.busy = true;
@@ -967,8 +1286,9 @@ async function send(g, action, cell) {
     if (game === g) paint();
   }
 }
+
 const room = new URLSearchParams(location.search).get("room")?.toUpperCase();
-if (/^[A-Z2-9]{6}$/.test(room)) {
+if (/^[A-Z0-9]{6}$/.test(room)) {
   onlineMenu(room);
   enter(room);
 }

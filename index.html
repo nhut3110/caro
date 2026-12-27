@@ -16,7 +16,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta
       name="description"
-      content="Chơi cờ Caro miễn phí trên bàn cờ mở rộng. Rủ bạn vào phòng online, đấu với máy hoặc chơi chung một thiết bị."
+      content="Chơi cờ Caro miễn phí trên bàn cờ mở rộng. Rủ bạn vào phòng online bằng mã phòng hoặc QR, đấu với máy hoặc chơi chung một thiết bị."
     />
     <link rel="icon" href="/logo.svg" />
     <title>Caro · Năm quân một hàng</title>
@@ -43,8 +43,15 @@
         >
           <i data-lucide="maximize-2"></i>
         </button>
-        <button id="sound" class="small"></button
-        ><button id="how" class="small" aria-label="Luật chơi">
+        <button
+          id="settings"
+          class="small"
+          aria-label="Cài đặt"
+          title="Cài đặt"
+        >
+          <i data-lucide="settings"></i><span>Cài đặt</span>
+        </button>
+        <button id="how" class="small" aria-label="Luật chơi" title="Luật chơi">
           <i data-lucide="book-open"></i><span>Luật chơi</span>
         </button>
       </nav>
@@ -52,7 +59,7 @@
     <main>
       <section id="menu">
         <img class="hero" src="/hero.svg" alt="" width="640" height="278" />
-        <h1>Cờ Caro</h1>
+        <h1 id="hero-title">Cờ Caro</h1>
         <div class="modes">
           <button class="mode blue" id="online">
             <span class="badge"><i data-lucide="globe"></i></span
@@ -78,8 +85,8 @@
             <button
               class="small"
               id="match-customize"
-              aria-label="Chủ đề & Skin"
-              title="Chủ đề & Skin"
+              aria-label="Giao diện & Skin"
+              title="Giao diện & Skin"
             >
               <i data-lucide="palette"></i>
             </button>
@@ -93,23 +100,22 @@
             </button>
             <button
               class="small"
-              id="confirm-toggle"
-              aria-label="Xác nhận 2 chạm"
-              title="Xác nhận 2 chạm"
-              aria-pressed="false"
+              id="match-settings"
+              aria-label="Cài đặt"
+              title="Cài đặt"
             >
-              <i data-lucide="shield-check"></i>
+              <i data-lucide="settings"></i>
             </button>
             <button class="small" id="undo" aria-label="Đi lại" title="Đi lại">
               <i data-lucide="undo-2"></i>
             </button>
             <button
               id="copy"
-              aria-label="Sao chép liên kết"
-              title="Sao chép liên kết"
+              aria-label="Mã phòng & QR mời bạn"
+              title="Mã phòng & QR mời bạn"
               class="small"
             >
-              <i data-lucide="link"></i>
+              <i data-lucide="qr-code"></i>
             </button>
           </div>
         </div>
@@ -153,7 +159,7 @@
             <button id="again" class="primary" hidden>Chơi lại</button>
           </div>
           <div class="bottom-bar" id="bar-confirm" hidden>
-            <button class="small" id="cancel-move" aria-label="Hủy chọn">
+            <button class="small" id="cancel-move" aria-label="Hủy">
               <i data-lucide="x"></i><span>Hủy</span>
             </button>
             <button class="primary" id="confirm-move">
@@ -165,7 +171,9 @@
     </main>
     <dialog>
       <form method="dialog">
-        <button class="small" aria-label="Đóng"><i data-lucide="x"></i></button>
+        <button class="small" id="dialog-close" aria-label="Đóng">
+          <i data-lucide="x"></i>
+        </button>
       </form>
       <div id="popup"></div>
     </dialog>

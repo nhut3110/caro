@@ -1,6 +1,7 @@
 import { markHTML, skinById } from "./cosmetics.js";
 import { levelById } from "./ai.js";
 import { startResultFX, stopResultFX } from "./fx.js";
+import { t, levelLabel, skinLabel } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 let victory, sound, source;
@@ -17,15 +18,15 @@ export function stopMusic() {
   if (source?.buffer) source.stop();
   source = null;
 }
-async function celebrate() {
-  if (!sound || !victory) return;
+async function celebrate(volScale = 1) {
+  if (!sound || !victory || volScale <= 0.001) return;
   const track = sound.createBufferSource();
   source = track;
   const buffer = await victory;
   if (!buffer || source !== track) return;
   track.buffer = buffer;
   const volume = sound.createGain();
-  volume.gain.value = 0.78;
+  volume.gain.value = 0.78 * Math.min(1.2, Math.max(0, volScale));
   track.connect(volume).connect(sound.destination);
   track.start();
 }
@@ -38,24 +39,27 @@ export function resultView({
   popup,
   icons,
   music,
+  volume = 1,
   skinId = "basic",
   winnerSkin = "basic",
   onLoseAudio,
   demo = false,
 }) {
   const skin = skinById(skinId);
+  const sLabel = skinLabel(skin);
+  const markChar = result === 1 ? "X" : "O";
   const title =
     result === 3
-      ? "Hòa!"
+      ? t("resultDraw")
       : g.mode === "local"
-        ? "Người chơi " + result + " thắng!"
+        ? t("resultMarkWin", { mark: markChar })
         : win
-          ? "Bạn thắng!"
-          : "Bạn thua rồi!";
+          ? t("resultYouWin")
+          : t("resultYouLose");
   const illustration = win ? "/cup.svg" : "/hero.svg";
   const badge =
     skin.id !== "basic"
-      ? `<div class="result-badge">${win ? "✨" : "💫"} ${skin.name}</div>`
+      ? `<div class="result-badge">${win ? "✨" : "💫"} ${sLabel.name}</div>`
       : "";
   const finishClass =
     "finish skin-" +
@@ -64,20 +68,24 @@ export function resultView({
   const mark =
     result === 3 ? "" : markHTML(result === 1 ? 1 : 2, winnerSkin, false);
   const lvlTag =
-    g.mode === "bot" && g.level ? "<b></b>" + levelById(g.level).name : "";
+    g.mode === "bot" && g.level
+      ? "<b></b>" + levelLabel(levelById(g.level)).name
+      : "";
+  const summaryText =
+    result === 3 ? t("draw") : t("winMark", { mark: markChar });
   popup(
     title,
     `<div class="${finishClass}" id="finish">
    <div class="prize"><img src="${illustration}" alt=""></div>
    ${badge}
-   <div class="summary">${mark}<span>${result === 3 ? "Hòa" : result === 1 ? "X thắng" : "O thắng"}</span><b></b>${g.moves.length} nước đi${lvlTag}</div>
+   <div class="summary">${mark}<span>${summaryText}</span><b></b>${t("resultMoves", { n: g.moves.length })}${lvlTag}</div>
    <div id="vote" role="status"></div>
    ${
      demo
-       ? '<button class="primary" id="rematch"><i data-lucide="palette"></i><span>Quay lại Giao diện</span></button>'
+       ? `<button class="primary" id="rematch"><i data-lucide="palette"></i><span>${t("resultBackStudio")}</span></button>`
        : `<button class="primary" id="rematch"><i data-lucide="rotate-cw"></i><span></span></button>
-   <button class="secondary" id="return"><i data-lucide="house"></i>Về trang chủ</button>
-   <button id="review"><i data-lucide="eye"></i>Xem lại bàn cờ</button>`
+   <button class="secondary" id="return"><i data-lucide="house"></i>${t("resultHome")}</button>
+   <button id="review"><i data-lucide="eye"></i>${t("resultReview")}</button>`
    }
    <div id="confetti" aria-hidden="true"></div>
  </div>`,
@@ -90,7 +98,7 @@ export function resultView({
       document.querySelector("dialog").close();
     };
   icons();
-  if (win && music && !demo) celebrate();
+  if (win && music && !demo) celebrate(volume);
   if (!win && music) onLoseAudio?.(skin.id);
   requestAnimationFrame(() => startResultFX($("confetti"), win, skin.id));
   $("rematch").focus({ preventScroll: true });
@@ -102,17 +110,15 @@ export function refreshResult(g) {
   $("rematch").disabled = !!disabled;
   $("rematch").hidden = !!g.closed;
   $("rematch").querySelector("span").textContent = voted
-    ? "Đang chờ…"
-    : g.room
-      ? "Tái đấu"
-      : "Chơi lại";
+    ? t("resultWaitRematch")
+    : t("resultRematch");
   $("vote").textContent = g.closed
-    ? "Phòng đã đóng"
+    ? t("roomClosed")
     : g.lost
-      ? "Đang kết nối lại…"
+      ? t("disconnected")
       : voted
-        ? "Đã gửi lời mời tái đấu"
+        ? t("resultWaitRematch")
         : g.votes?.length
-          ? "Đối thủ muốn tái đấu"
+          ? t("resultOppRematch")
           : "";
 }

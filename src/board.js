@@ -34,6 +34,8 @@ let cols = N,
   originX = 0,
   originY = 0,
   zoomIndex = DEFAULT_ZOOM,
+  defaultZoomIndex = DEFAULT_ZOOM,
+  autoFollow = true,
   drag = null,
   pinch = null,
   pointers = new Map(),
@@ -632,6 +634,22 @@ export function setupBoard(move, options = {}) {
   notifyZoom();
 }
 
+export function setBoardPrefs({ autoFollow: af, highlightLast, defaultZoom } = {}) {
+  if (typeof af === "boolean") autoFollow = af;
+  if (typeof highlightLast === "boolean") {
+    board.classList.toggle("hide-last", !highlightLast);
+  }
+  if (typeof defaultZoom === "number") {
+    const clamped = Math.max(0, Math.min(ZOOM_STEPS.length - 1, defaultZoom));
+    defaultZoomIndex = clamped;
+    if (zoomIndex !== clamped) {
+      zoomIndex = clamped;
+      if (state) measure(true);
+      notifyZoom();
+    }
+  }
+}
+
 export function paintBoard(next, canPlay, reset) {
   const prevLast = state?.last;
   const changed = reset || prevLast !== next.last;
@@ -712,7 +730,7 @@ export function paintBoard(next, canPlay, reset) {
         renderCells(true);
         if (reset) setCamera(destX, destY, true);
         else {
-          if (Math.hypot(destX - camX, destY - camY) > 0.05) {
+          if (autoFollow && Math.hypot(destX - camX, destY - camY) > 0.05) {
             animateTo(destX, destY);
           }
           requestAnimationFrame(fireMoveFX);

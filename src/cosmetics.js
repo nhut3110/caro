@@ -1,4 +1,11 @@
-export { SKINS, SKIN_CATS, skinById, markHTML, mountSkinDefs } from "./skins.js";
+export {
+  SKINS,
+  SKIN_CATS,
+  skinById,
+  markHTML,
+  mountSkinDefs,
+  preloadSkin,
+} from "./skins.js";
 
 export const THEMES = [
   {
