@@ -949,7 +949,8 @@ const DICT = {
 
 const SKIN_NAMES = {
   en: {
-    phoebedoro: ["Phoebe & Doro", "Phoebe Chubby · Doro"],
+    phoebenuonuo: ["Phoebe & Nuonuo", "Chubby · Nuonuo"],
+    mambodoro: ["Mambo & Doro", "Mambo · Doro"],
     gugugaga: ["Gugugaga & Capy", "Gugugaga · Capybara"],
     pepedoge: ["Pepe & Doge", "Peepo Happy · Doge"],
     loopycapoo: ["Loopy & Capoo", "Zanmang Loopy · Capoo"],
@@ -979,7 +980,8 @@ const SKIN_NAMES = {
     frost: ["Frost Crystal", "Ice X · Snowflake O"],
   },
   zh: {
-    phoebedoro: ["菲比 & Doro", "菲比大脸 · Doro"],
+    phoebenuonuo: ["菲比 & 诺诺", "菲比大脸 · 弗洛洛诺诺"],
+    mambodoro: ["曼波 & Doro", "曼波 · Doro"],
     gugugaga: ["咕咕嘎嘎 & 水豚", "咕咕嘎嘎 · 卡皮巴拉"],
     pepedoge: ["Pepe & Doge", "佩佩蛙 · 柴犬"],
     loopycapoo: ["Loopy & 咖波", "女明星露比 · 猫猫虫"],
@@ -1009,7 +1011,8 @@ const SKIN_NAMES = {
     frost: ["冰晶霜华", "冰刃 X · 雪环 O"],
   },
   ja: {
-    phoebedoro: ["フィービー＆Doro", "ちびフィービー · Doro"],
+    phoebenuonuo: ["フィービー＆ノノ", "ちびフィービー · Nuonuo"],
+    mambodoro: ["マンボ＆Doro", "マンボ · Doro"],
     gugugaga: ["ググガガ＆カピ", "ペンギン · カピバラ"],
     pepedoge: ["Pepe＆Doge", "ペペ · 柴犬ドージ"],
     loopycapoo: ["ルピー＆カポー", "ルピー · バグキャット"],
@@ -1039,7 +1042,8 @@ const SKIN_NAMES = {
     frost: ["フロスト", "氷結晶 X · 雪環 O"],
   },
   ko: {
-    phoebedoro: ["페비 & 도로", "페비 볼살 · 도로롱"],
+    phoebenuonuo: ["페비 & 누오누오", "페비 볼살 · 누오누오"],
+    mambodoro: ["맘보 & 도로", "맘보 · 도로롱"],
     gugugaga: ["구구가 & 카피", "펭귄 · 카피바라"],
     pepedoge: ["페페 & 도지", "페페 · 시바 도지"],
     loopycapoo: ["루피 & 카푸", "잔망루피 · 카푸"],

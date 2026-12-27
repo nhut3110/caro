@@ -1,4 +1,4 @@
-// 28 Handcrafted SSS-tier Skin Pairs (54 high-DPI illustrated chibi WebP stickers + classic X/O)
+// 29 Handcrafted SSS-tier Skin Pairs (56 high-DPI illustrated chibi WebP stickers + classic X/O)
 // Concise 1-line titles & uniform die-cut sticker padding for crisp Studio & board alignment.
 
 export const SKIN_CATS = [
@@ -14,13 +14,22 @@ export const SKIN_CATS = [
 export const SKINS = [
   // ---- Meme, Anime & Discord Emoji Legends ----
   {
-    id: "phoebedoro",
-    name: "Phoebe & Doro",
-    pair: "Phoebe Chubby · Doro",
+    id: "phoebenuonuo",
+    name: "Phoebe & Nuonuo",
+    pair: "Chubby · Nuonuo",
     cat: "meme",
     fx: "kawaii",
     loseEffect: "cloud",
-    sound: { x: 784, o: 622, style: "bubbly" },
+    sound: { x: 784, o: 659, style: "bubbly" },
+  },
+  {
+    id: "mambodoro",
+    name: "Mambo & Doro",
+    pair: "Mambo · Doro",
+    cat: "meme",
+    fx: "kawaii",
+    loseEffect: "cloud",
+    sound: { x: 830, o: 622, style: "bubbly" },
   },
   {
     id: "gugugaga",
@@ -281,24 +290,29 @@ const BASE =
   (typeof import.meta !== "undefined" && import.meta.env?.BASE_URL) || "/";
 
 const SKIN_SET = new Set(SKINS.map((s) => s.id));
+const SKIN_ALIASES = { phoebedoro: "phoebenuonuo" };
+const normalizeSkinId = (id) => SKIN_ALIASES[id] ?? id;
 
-export const skinById = (id) =>
-  SKINS.find((s) => s.id === id) ?? SKINS.find((s) => s.id === "basic");
+export const skinById = (id) => {
+  const nid = normalizeSkinId(id);
+  return SKINS.find((s) => s.id === nid) ?? SKINS.find((s) => s.id === "basic");
+};
 
 export function skinUrl(skinId, side) {
-  return `${BASE}skins/${skinId}-${side}.webp`;
+  return `${BASE}skins/${normalizeSkinId(skinId)}-${side}.webp`;
 }
 
 // Preload active skin bitmaps so first move renders with zero frame delay
 const preloaded = new Set();
 export function preloadSkin(skinId) {
-  if (!skinId || skinId === "basic" || !SKIN_SET.has(skinId) || preloaded.has(skinId)) return;
+  const nid = normalizeSkinId(skinId);
+  if (!nid || nid === "basic" || !SKIN_SET.has(nid) || preloaded.has(nid)) return;
   if (typeof Image === "undefined") return;
-  preloaded.add(skinId);
+  preloaded.add(nid);
   for (const side of ["x", "o"]) {
     const img = new Image();
     img.decoding = "async";
-    img.src = skinUrl(skinId, side);
+    img.src = skinUrl(nid, side);
   }
 }
 
@@ -308,7 +322,8 @@ export function mountSkinDefs() {
 
 export function markHTML(owner, skinId = "basic", preview = false) {
   const side = owner === 1 ? "x" : "o";
-  const resolved = SKIN_SET.has(skinId) ? skinId : "basic";
+  const nid = normalizeSkinId(skinId);
+  const resolved = SKIN_SET.has(nid) ? nid : "basic";
   const cls =
     "mark " +
     side +
