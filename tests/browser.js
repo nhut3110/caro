@@ -35,6 +35,9 @@ const cell = (p, i) =>
   at(p, typeof i === "number" ? (i % 15) + "," + Math.floor(i / 15) : i);
 const play = async (p, i) => {
   await cell(p, i).click();
+  if (await p.locator("#bar-confirm").isVisible()) {
+    await p.click("#confirm-move");
+  }
 };
 async function size(p, width, height) {
   await p.setViewportSize({ width, height });
@@ -62,9 +65,24 @@ try {
   await a.click("#back");
   await a.click("#exit");
   await b.tap("#bot");
+  // Verify mobile board fills viewport height and cells are touch-friendly (>= 32px)
+  const mobileBoard = await b.locator("#board").boundingBox();
+  const mobileCell = await cell(b, 112).boundingBox();
+  console.log("mobile board", mobileBoard, "cell", mobileCell);
+  assert.ok(mobileBoard.height > 540, "mobile board should fill screen height");
+  assert.ok(mobileCell.width >= 32 && mobileCell.height >= 32, "mobile cells should be >= 32px");
+  // First tap previews without placing (2-tap confirm enabled on touch by default)
   await cell(b, 112).tap();
+  await b.waitForSelector("#board .pending");
+  assert.equal(await b.locator("#board .mark:not(.preview)").count(), 0);
+  await b.tap("#confirm-move");
   await b.waitForSelector("#board .o");
   await shot(b, "bot");
+  // Test zoom in & out on mobile
+  await b.tap("#zoom-in");
+  const zoomedCell = await cell(b, 112).boundingBox();
+  assert.ok(zoomedCell.width > mobileCell.width, "zoom-in should enlarge cells");
+  await b.tap("#zoom-out");
   await b.tap("#undo");
   assert.equal(await b.locator("#board .mark").count(), 0);
   for (const pair of [

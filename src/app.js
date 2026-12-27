@@ -18,8 +18,34 @@ import {
   Undo2,
   Link,
   X,
+  Check,
+  ZoomIn,
+  ZoomOut,
+  ShieldCheck,
+  Palette,
+  Sparkles,
+  Grid2x2,
+  Trophy,
+  CloudRain,
 } from "lucide";
-import { setupBoard, paintBoard } from "./board.js";
+import {
+  setupBoard,
+  paintBoard,
+  confirmPending,
+  cancelPending,
+  setZoom,
+  initZoom,
+  setSkins,
+} from "./board.js";
+import {
+  THEMES,
+  SKINS,
+  themeById,
+  skinById,
+  markHTML,
+  mountSkinDefs,
+} from "./cosmetics.js";
+import { setAmbient, burstAt, playSkinSound, stopResultFX } from "./fx.js";
 import {
   prepareMusic,
   stopMusic,
@@ -50,6 +76,15 @@ const icons = () =>
       Undo2,
       Link,
       X,
+      Check,
+      ZoomIn,
+      ZoomOut,
+      ShieldCheck,
+      Palette,
+      Sparkles,
+      Grid2x2,
+      Trophy,
+      CloudRain,
     },
   });
 const dialog = document.querySelector("dialog");
@@ -69,11 +104,76 @@ const store = {
 };
 let audio,
   muted = store.get("mute") === "1",
+  activeTheme = themeById(store.get("theme")).id,
+  skinX = skinById(store.get("skinX")).id,
+  skinO = skinById(store.get("skinO")).id,
+  studioTab = "themes",
+  skinTarget = "both",
+  confirmMode =
+    store.get("confirm") !== null
+      ? store.get("confirm") === "1"
+      : matchMedia("(pointer: coarse)").matches,
   timer,
   botTimer,
   game,
   watcher,
   loading = false;
+mountSkinDefs();
+function updatePlayerMarks() {
+  const p1 = $("p1"),
+    p2 = $("p2");
+  if (!p1 || !p2) return;
+  p1.firstElementChild.outerHTML = markHTML(1, skinX, false);
+  p2.firstElementChild.outerHTML = markHTML(2, skinO, false);
+}
+function applyTheme(id) {
+  const t = themeById(id);
+  activeTheme = t.id;
+  store.set("theme", t.id);
+  if (t.id === "classic") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.dataset.theme = t.id;
+  setAmbient(t.ambient);
+}
+function applySkins(xId, oId) {
+  skinX = skinById(xId).id;
+  skinO = skinById(oId).id;
+  store.set("skinX", skinX);
+  store.set("skinO", skinO);
+  setSkins(skinX, skinO);
+  updatePlayerMarks();
+}
+function ensureAudio() {
+  if (muted) return null;
+  try {
+    audio ??= new AudioContext();
+    prepareMusic(audio);
+    if (audio.state === "suspended") audio.resume();
+    return audio;
+  } catch {
+    return null;
+  }
+}
+function confirmUI() {
+  const btn = $("confirm-toggle");
+  btn.classList.toggle("on", confirmMode);
+  btn.setAttribute("aria-pressed", String(confirmMode));
+  btn.title = confirmMode
+    ? "Xác nhận 2 chạm: Đang bật (hạn chế bấm nhầm)"
+    : "Xác nhận 2 chạm: Đang tắt (chạm 1 lần để đánh)";
+  btn.ariaLabel = btn.title;
+}
+confirmUI();
+$("confirm-toggle").onclick = () => {
+  confirmMode = !confirmMode;
+  store.set("confirm", confirmMode ? "1" : "0");
+  if (!confirmMode) cancelPending();
+  confirmUI();
+  toast(
+    confirmMode
+      ? "Đã bật xác nhận 2 chạm để tránh bấm nhầm"
+      : "Đã chuyển sang chạm 1 lần để đánh",
+  );
+};
 function soundUI() {
   $("sound").innerHTML =
     '<i data-lucide="' + (muted ? "volume-x" : "volume-2") + '"></i>';
@@ -81,20 +181,22 @@ function soundUI() {
   icons();
 }
 soundUI();
-function beep(freq = 630) {
-  if (muted) return;
+function beep(freq = 630, owner = 1, skinId = "basic") {
+  const ctx = ensureAudio();
+  if (!ctx) return;
+  if (skinId && skinId !== "basic") {
+    playSkinSound(ctx, "move", owner, skinId);
+    return;
+  }
   try {
-    audio ??= new AudioContext();
-    prepareMusic(audio);
-    if (audio.state === "suspended") audio.resume();
-    const osc = audio.createOscillator(),
-      gain = audio.createGain(),
-      t = audio.currentTime;
+    const osc = ctx.createOscillator(),
+      gain = ctx.createGain(),
+      t = ctx.currentTime;
     osc.frequency.setValueAtTime(freq, t);
     osc.frequency.exponentialRampToValueAtTime(freq * 0.5, t + 0.09);
     gain.gain.setValueAtTime(0.095, t);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
-    osc.connect(gain).connect(audio.destination);
+    osc.connect(gain).connect(ctx.destination);
     osc.start();
     osc.stop(t + 0.15);
   } catch {}
@@ -123,7 +225,7 @@ function toast(message) {
 $("how").onclick = () =>
   popup(
     "Luật chơi",
-    "<p>Hai bên lần lượt đặt một quân vào ô trống trên bàn cờ. X đi trước.</p><p>Ai có ít nhất 5 quân liền nhau theo hàng ngang, dọc hoặc chéo sẽ thắng, kể cả khi bị chặn hai đầu.</p><p>Kéo bàn cờ để đi xa hơn. Ô viền vàng là nước mới nhất. Nhấn nút định vị để quay lại ô đó.</p>",
+    "<p>Hai bên lần lượt đặt một quân vào ô trống trên bàn cờ. X đi trước.</p><p>Ai có ít nhất 5 quân liền nhau theo hàng ngang, dọc hoặc chéo sẽ thắng, kể cả khi bị chặn hai đầu.</p><p>Kéo bàn cờ để di chuyển, chụm hai ngón hoặc nhấn nút +/- để thu phóng. Trên điện thoại, chạm lần 1 để ngắm ô, chạm lần 2 hoặc bấm <strong>Đánh ô này</strong> để xác nhận (có thể bật/tắt ở nút khiên phía trên).</p>",
   );
 dialog.onclick = (e) => {
   if (e.target === dialog && !loading) {
@@ -138,6 +240,7 @@ dialog.onclick = (e) => {
   }
 };
 dialog.onclose = () => {
+  stopResultFX();
   if (!game && location.search) history.replaceState(null, "", "/");
 };
 dialog.oncancel = (e) => {
@@ -146,7 +249,147 @@ dialog.oncancel = (e) => {
 dialog.onsubmit = (e) => {
   if (loading) e.preventDefault();
 };
-setupBoard(move);
+setupBoard(move, {
+  shouldConfirm: () => confirmMode,
+  onPendingChange: (cell) => {
+    const active = !!cell;
+    $("bar-normal").hidden = active;
+    $("bar-confirm").hidden = !active;
+  },
+  onZoomChange: ({ canOut, canIn, index }) => {
+    $("zoom-out").disabled = !canOut;
+    $("zoom-in").disabled = !canIn;
+    store.set("zoom", String(index));
+  },
+});
+const savedZoom = store.get("zoom");
+if (savedZoom !== null) initZoom(Number(savedZoom));
+applyTheme(activeTheme);
+applySkins(skinX, skinO);
+$("confirm-move").onclick = confirmPending;
+$("cancel-move").onclick = cancelPending;
+$("zoom-out").onclick = () => setZoom(-1);
+$("zoom-in").onclick = () => setZoom(1);
+
+function openStudio(tab = studioTab) {
+  studioTab = tab;
+  const themeCards = THEMES.map((t) => {
+    const [bg, cell, line, accent] = t.swatch;
+    const selected = t.id === activeTheme ? " selected" : "";
+    return `<button type="button" class="studio-card${selected}" data-theme-pick="${t.id}">
+      <span class="studio-badge">${t.cat}</span>
+      <div class="theme-preview" style="background:${bg}">
+        <div class="theme-mini-board" style="border-color:${line};background:${cell}">
+          ${Array.from(
+            { length: 8 },
+            (_, k) =>
+              `<i style="border-color:${line}">${k === 2 ? `<b style="background:${accent}"></b>` : k === 5 ? `<b style="background:#f34e60"></b>` : ""}</i>`,
+          ).join("")}
+        </div>
+      </div>
+      <div class="studio-meta"><strong>${t.name}</strong><span>${t.ambient ? "Có hiệu ứng nền sống động" : "Sạch sẽ · Cổ điển"}</span></div>
+    </button>`;
+  }).join("");
+
+  const activeSkinForTarget =
+    skinTarget === "x" ? skinX : skinTarget === "o" ? skinO : skinX === skinO ? skinX : "";
+  const skinCards = SKINS.map((s) => {
+    const selected = s.id === activeSkinForTarget ? " selected" : "";
+    const darkBg = s.id === "neon" || s.id === "arcane" ? " dark-bg" : "";
+    return `<button type="button" class="studio-card${selected}" data-skin-pick="${s.id}">
+      <div class="skin-preview${darkBg}">
+        ${markHTML(1, s.id, false)}
+        ${markHTML(2, s.id, false)}
+      </div>
+      <div class="studio-meta"><strong>${s.name}</strong><span>${s.tag}</span></div>
+    </button>`;
+  }).join("");
+
+  const previewSkin = skinTarget === "o" ? skinO : skinX;
+  popup(
+    "Giao diện & Skin",
+    `<div class="studio">
+      <div class="studio-tabs">
+        <button type="button" class="studio-tab${tab === "themes" ? " active" : ""}" id="tab-themes"><i data-lucide="grid-2x2"></i>Bàn cờ</button>
+        <button type="button" class="studio-tab${tab === "skins" ? " active" : ""}" id="tab-skins"><i data-lucide="sparkles"></i>Quân X · O</button>
+      </div>
+      ${
+        tab === "themes"
+          ? `<div class="studio-grid">${themeCards}</div>`
+          : `<div class="studio-target">
+              <button type="button" class="studio-pill${skinTarget === "both" ? " active" : ""}" data-target="both">Đồng bộ X & O</button>
+              <button type="button" class="studio-pill${skinTarget === "x" ? " active" : ""}" data-target="x">Riêng X</button>
+              <button type="button" class="studio-pill${skinTarget === "o" ? " active" : ""}" data-target="o">Riêng O</button>
+            </div>
+            <div class="studio-grid">${skinCards}</div>
+            <div class="studio-demo">
+              <button type="button" class="secondary" id="demo-win"><i data-lucide="trophy"></i>Thử Thắng</button>
+              <button type="button" class="secondary" id="demo-lose"><i data-lucide="cloud-rain"></i>Thử Thua</button>
+            </div>`
+      }
+    </div>`,
+  );
+  icons();
+  $("tab-themes").onclick = () => openStudio("themes");
+  $("tab-skins").onclick = () => openStudio("skins");
+
+  dialog.querySelectorAll("[data-theme-pick]").forEach((btn) => {
+    btn.onclick = () => {
+      applyTheme(btn.dataset.themePick);
+      openStudio("themes");
+    };
+  });
+
+  dialog.querySelectorAll("[data-target]").forEach((btn) => {
+    btn.onclick = () => {
+      skinTarget = btn.dataset.target;
+      openStudio("skins");
+    };
+  });
+
+  dialog.querySelectorAll("[data-skin-pick]").forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.skinPick;
+      if (skinTarget === "x") applySkins(id, skinO);
+      else if (skinTarget === "o") applySkins(skinX, id);
+      else applySkins(id, id);
+      const r = btn.getBoundingClientRect();
+      const side = skinTarget === "o" ? 2 : 1;
+      burstAt(r.left + r.width / 2, r.top + r.height * 0.4, side, id, 1.1);
+      beep(side === 1 ? 710 : 510, side, id);
+      openStudio("skins");
+    };
+  });
+
+  const demoRun = (win) => {
+    const side = skinTarget === "o" ? 2 : 1;
+    const sId = previewSkin;
+    resultView({
+      g: { mode: "bot", moves: Array(11) },
+      result: win ? side : side === 1 ? 2 : 1,
+      win,
+      popup,
+      icons,
+      play: () => {
+        stopMusic();
+        openStudio("skins");
+      },
+      leave: () => dialog.close(),
+      music: !muted,
+      skinId: sId,
+      winnerSkin: sId,
+      onLoseAudio: (id) => {
+        const ctx = ensureAudio();
+        if (ctx) playSkinSound(ctx, "lose", side, id);
+      },
+      demo: true,
+    });
+  };
+  if ($("demo-win")) $("demo-win").onclick = () => demoRun(true);
+  if ($("demo-lose")) $("demo-lose").onclick = () => demoRun(false);
+}
+$("customize").onclick = () => openStudio();
+$("match-customize").onclick = () => openStudio();
 let resultTimer;
 function clearEnd() {
   clearTimeout(resultTimer);
@@ -159,6 +402,9 @@ function clearEnd() {
 function showEnd(g, first) {
   if (game !== g || g.closed || g.busy || !g.checked || g.leaving) return;
   const win = g.checked !== 3 && (!g.seat || g.checked === g.seat);
+  const mySide = g.seat || (g.checked === 2 ? 2 : 1);
+  const winnerSkin = g.checked === 2 ? skinO : skinX;
+  const activeSkin = win ? winnerSkin : mySide === 2 ? skinO : skinX;
   resultView({
     g,
     result: g.checked,
@@ -172,6 +418,12 @@ function showEnd(g, first) {
     },
     leave: () => exitGame(g),
     music: first && !muted,
+    skinId: activeSkin,
+    winnerSkin,
+    onLoseAudio: (id) => {
+      const ctx = ensureAudio();
+      if (ctx) playSkinSound(ctx, "lose", mySide, id);
+    },
   });
   refreshResult(g);
 }
@@ -279,7 +531,7 @@ function move(i) {
   const g = game,
     state = analyze(g.moves);
   if (!allowed(g, state) || state.board.has(i)) return;
-  beep(state.turn === 1 ? 710 : 510);
+  beep(state.turn === 1 ? 710 : 510, state.turn, state.turn === 1 ? skinX : skinO);
   if (g.room) {
     send(g, "move", i);
     return;
@@ -290,7 +542,7 @@ function move(i) {
     botTimer = setTimeout(() => {
       if (g !== game) return;
       g.moves.push(bot(g.moves));
-      beep(510);
+      beep(510, 2, skinO);
       paint();
     }, 360);
   }
@@ -306,6 +558,7 @@ $("again").onclick = () => {
   showEnd(game, false);
 };
 function home() {
+  cancelPending();
   clearEnd();
   clearTimeout(botTimer);
   watcher?.close();
@@ -431,7 +684,10 @@ function apply(g, data) {
     return;
   const changed = g.rev !== data.rev || g.lost;
   if (!g.ready && data.ready && $("roomcode")) dialog.close();
-  if (data.moves.length > g.moves.length && !g.busy) beep(550);
+  if (data.moves.length > g.moves.length && !g.busy) {
+    const mover = data.moves.length % 2 === 1 ? 1 : 2;
+    beep(550, mover, mover === 1 ? skinX : skinO);
+  }
   const newRound = g.round !== data.round;
   Object.assign(g, data, { lost: false });
   if (changed) paint(newRound);

@@ -1,3 +1,6 @@
+import { markHTML, skinById } from "./cosmetics.js";
+import { startResultFX, stopResultFX } from "./fx.js";
+
 const $ = (id) => document.getElementById(id);
 let victory, sound, source;
 export function prepareMusic(context) {
@@ -9,6 +12,7 @@ export function prepareMusic(context) {
     .catch(() => null);
 }
 export function stopMusic() {
+  stopResultFX();
   if (source?.buffer) source.stop();
   source = null;
 }
@@ -24,26 +28,6 @@ async function celebrate() {
   track.connect(volume).connect(sound.destination);
   track.start();
 }
-function shower() {
-  const colors = ["#ffba18", "#2f8aff", "#16c8a5", "#ff6562", "#9664f6"];
-  const wrap = $("confetti");
-  for (let i = 0; i < 36; i++) {
-    const piece = document.createElement("i");
-    piece.style.cssText =
-      "left:" +
-      Math.random() * 100 +
-      "%;background:" +
-      colors[i % 5] +
-      ";animation-delay:" +
-      Math.random() * 0.55 +
-      "s;--drift:" +
-      (Math.random() * 110 - 55) +
-      "px;animation-duration:" +
-      (1.1 + Math.random() * 1.2) +
-      "s";
-    wrap.append(piece);
-  }
-}
 export function resultView({
   g,
   result,
@@ -53,7 +37,12 @@ export function resultView({
   popup,
   icons,
   music,
+  skinId = "basic",
+  winnerSkin = "basic",
+  onLoseAudio,
+  demo = false,
 }) {
+  const skin = skinById(skinId);
   const title =
     result === 3
       ? "Hòa!"
@@ -63,28 +52,48 @@ export function resultView({
           ? "Bạn thắng!"
           : "Bạn thua rồi!";
   const illustration = win ? "/cup.svg" : "/hero.svg";
+  const badge =
+    skin.id !== "basic"
+      ? `<div class="result-badge">${win ? "✨" : "💫"} ${skin.name}</div>`
+      : "";
+  const finishClass =
+    "finish skin-" +
+    skin.id +
+    (win ? " is-win" : " is-lose lose-" + skin.loseEffect);
+  const mark =
+    result === 3 ? "" : markHTML(result === 1 ? 1 : 2, winnerSkin, false);
   popup(
     title,
-    `<div class="finish" id="finish">
+    `<div class="${finishClass}" id="finish">
    <div class="prize"><img src="${illustration}" alt=""></div>
-   <div class="summary"><span class="mark ${result === 1 ? "x" : "o"}"></span><span>${result === 3 ? "Hòa" : result === 1 ? "X thắng" : "O thắng"}</span><b></b>${g.moves.length} nước đi</div>
+   ${badge}
+   <div class="summary">${mark}<span>${result === 3 ? "Hòa" : result === 1 ? "X thắng" : "O thắng"}</span><b></b>${g.moves.length} nước đi</div>
    <div id="vote" role="status"></div>
-   <button class="primary" id="rematch"><i data-lucide="rotate-cw"></i><span></span></button>
+   ${
+     demo
+       ? '<button class="primary" id="rematch"><i data-lucide="palette"></i><span>Quay lại Giao diện</span></button>'
+       : `<button class="primary" id="rematch"><i data-lucide="rotate-cw"></i><span></span></button>
    <button class="secondary" id="return"><i data-lucide="house"></i>Về trang chủ</button>
-   <button id="review"><i data-lucide="eye"></i>Xem lại bàn cờ</button>
+   <button id="review"><i data-lucide="eye"></i>Xem lại bàn cờ</button>`
+   }
    <div id="confetti" aria-hidden="true"></div>
  </div>`,
   );
   $("rematch").onclick = play;
-  $("return").onclick = leave;
-  $("review").onclick = () => document.querySelector("dialog").close();
+  if ($("return")) $("return").onclick = leave;
+  if ($("review"))
+    $("review").onclick = () => {
+      stopResultFX();
+      document.querySelector("dialog").close();
+    };
   icons();
-  if (win && music) celebrate();
-  if (win && !matchMedia("(prefers-reduced-motion: reduce)").matches) shower();
+  if (win && music && !demo) celebrate();
+  if (!win && music) onLoseAudio?.(skin.id);
+  requestAnimationFrame(() => startResultFX($("confetti"), win, skin.id));
   $("rematch").focus({ preventScroll: true });
 }
 export function refreshResult(g) {
-  if (!$("finish")) return;
+  if (!$("finish") || !$("return")) return;
   const voted = g.votes?.includes(g.seat);
   const disabled = g.closed || g.busy || voted || g.lost;
   $("rematch").disabled = !!disabled;
