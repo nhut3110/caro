@@ -5,7 +5,7 @@ const reducedMotion = () =>
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
-// ---------- Shape Drawing Helpers ----------
+// ---------- Handcrafted Canvas Particle Shape Library ----------
 function drawStar(ctx, x, y, r, pts = 4, rot = 0) {
   ctx.save();
   ctx.translate(x, y);
@@ -54,15 +54,46 @@ function drawSnowflake(ctx, x, y, r, rot) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(rot);
-  ctx.lineWidth = Math.max(1, r * 0.22);
+  ctx.lineWidth = Math.max(1, r * 0.2);
   ctx.lineCap = "round";
   for (let i = 0; i < 3; i++) {
     ctx.beginPath();
     ctx.moveTo(-r, 0);
     ctx.lineTo(r, 0);
     ctx.stroke();
+    if (r >= 5.5) {
+      const b = r * 0.56,
+        t = r * 0.26;
+      ctx.beginPath();
+      ctx.moveTo(b, 0);
+      ctx.lineTo(b + t, -t);
+      ctx.moveTo(b, 0);
+      ctx.lineTo(b + t, t);
+      ctx.moveTo(-b, 0);
+      ctx.lineTo(-b - t, -t);
+      ctx.moveTo(-b, 0);
+      ctx.lineTo(-b - t, t);
+      ctx.stroke();
+    }
     ctx.rotate(Math.PI / 3);
   }
+  ctx.restore();
+}
+
+function drawBlossom(ctx, x, y, r, rot) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  for (let i = 0; i < 5; i++) {
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.62, r * 0.48, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.rotate((Math.PI * 2) / 5);
+  }
+  ctx.fillStyle = "#dc2626";
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.26, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }
 
@@ -115,6 +146,101 @@ function drawLeaf(ctx, x, y, r, rot) {
   ctx.restore();
 }
 
+function drawBat(ctx, x, y, r, rot) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot * 0.35);
+  const flap = Math.sin(rot * 4) * 0.28;
+  ctx.beginPath();
+  ctx.moveTo(0, -r * 0.25);
+  ctx.quadraticCurveTo(r * 0.55, -r * (0.9 + flap), r * 1.25, -r * (0.2 - flap));
+  ctx.quadraticCurveTo(r * 0.7, r * 0.15, r * 0.45, r * 0.45);
+  ctx.lineTo(0, r * 0.18);
+  ctx.lineTo(-r * 0.45, r * 0.45);
+  ctx.quadraticCurveTo(-r * 0.7, r * 0.15, -r * 1.25, -r * (0.2 - flap));
+  ctx.quadraticCurveTo(-r * 0.55, -r * (0.9 + flap), 0, -r * 0.25);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawPaw(ctx, x, y, r, rot) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot * 0.4);
+  ctx.beginPath();
+  ctx.arc(0, r * 0.22, r * 0.55, 0, Math.PI * 2);
+  ctx.fill();
+  const toes = [
+    [-0.58, -0.35],
+    [-0.2, -0.62],
+    [0.2, -0.62],
+    [0.58, -0.35],
+  ];
+  for (const [tx, ty] of toes) {
+    ctx.beginPath();
+    ctx.arc(tx * r, ty * r, r * 0.24, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawBubble(ctx, x, y, r) {
+  ctx.save();
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = "#ffffff";
+  ctx.globalAlpha *= 0.7;
+  ctx.beginPath();
+  ctx.arc(x - r * 0.32, y - r * 0.32, Math.max(1.2, r * 0.24), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawCrescent(ctx, x, y, r, rot) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0.4, Math.PI * 2 - 0.4);
+  ctx.arc(r * 0.42, 0, r * 0.78, Math.PI * 2 - 0.5, 0.5, true);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawFeather(ctx, x, y, r, rot) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.beginPath();
+  ctx.moveTo(0, -r * 1.2);
+  ctx.quadraticCurveTo(r * 0.7, -r * 0.2, 0, r * 1.1);
+  ctx.quadraticCurveTo(-r * 0.7, -r * 0.2, 0, -r * 1.2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawSprinkle(ctx, x, y, r, rot) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.lineCap = "round";
+  ctx.lineWidth = Math.max(2.5, r * 0.58);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.8, 0);
+  ctx.lineTo(r * 0.8, 0);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawPixel(ctx, x, y, r) {
+  const s = Math.max(3, Math.round(r * 1.5));
+  ctx.fillRect(Math.round(x - s / 2), Math.round(y - s / 2), s, s);
+}
+
 // ---------- 1. Ambient Theme Canvas ----------
 let ambCanvas,
   ambCtx,
@@ -124,7 +250,16 @@ let ambCanvas,
   ambRaf = 0,
   ambW = 0,
   ambH = 0,
-  ambLast = 0;
+  ambLast = 0,
+  ambPaused = false;
+
+export function setDragging(active) {
+  ambPaused = !!active;
+  if (!ambPaused && ambType && !ambRaf && !document.hidden && !reducedMotion()) {
+    ambLast = performance.now();
+    ambRaf = requestAnimationFrame(tickAmbient);
+  }
+}
 
 function ensureAmbientCanvas() {
   if (ambCanvas) return;
@@ -132,9 +267,10 @@ function ensureAmbientCanvas() {
   ambCanvas.id = "ambient-fx";
   ambCanvas.setAttribute("aria-hidden", "true");
   document.body.prepend(ambCanvas);
-  ambCtx = ambCanvas.getContext("2d");
+  ambCtx = ambCanvas.getContext("2d", { alpha: true, desynchronized: true });
   const resize = () => {
-    const dpr = Math.min(2, devicePixelRatio || 1);
+    // Cap ambient background DPR to 1.5 for massive mobile GPU fill-rate savings
+    const dpr = Math.min(1.5, devicePixelRatio || 1);
     ambW = innerWidth;
     ambH = innerHeight;
     ambCanvas.width = Math.round(ambW * dpr);
@@ -176,37 +312,50 @@ function makeAmbientItem(type, randomY = true) {
     };
   }
   if (type === "tet") {
-    const isBlossom = Math.random() < 0.65;
+    const roll = Math.random();
+    const kind = roll < 0.35 ? "flower" : roll < 0.72 ? "petal" : "orb";
     return {
       x,
       y,
-      r: isBlossom ? rand(4.5, 8.5) : rand(2, 4),
-      vx: rand(-12, 16),
-      vy: isBlossom ? rand(18, 36) : rand(-24, -10),
+      r:
+        kind === "flower"
+          ? rand(5.5, 9)
+          : kind === "petal"
+            ? rand(4, 7.5)
+            : rand(2, 4.2),
+      vx: rand(-14, 18),
+      vy: kind === "orb" ? rand(-26, -12) : rand(18, 38),
       rot: rand(0, 6.28),
-      vr: rand(-1.4, 1.4),
+      vr: rand(-1.5, 1.5),
       sway: rand(0, 6.28),
-      kind: isBlossom ? "petal" : "orb",
-      color: isBlossom
-        ? pick(["#fde047", "#facc15", "#fef08a"])
-        : pick(["#ff6b6b", "#fbbf24", "#fde68a"]),
-      alpha: rand(0.5, 0.9),
+      kind,
+      color:
+        kind === "orb"
+          ? pick(["#fde68a", "#fbbf24", "#ff6b6b"])
+          : pick(["#fde047", "#facc15", "#fef08a"]),
+      alpha: rand(0.55, 0.92),
     };
   }
   if (type === "noel") {
-    const isStar = Math.random() < 0.25;
+    const roll = Math.random();
+    const kind = roll < 0.34 ? "flake" : roll < 0.48 ? "sparkle" : "dot";
     return {
       x,
       y,
-      r: isStar ? rand(4, 7) : rand(2, 5.5),
-      vx: rand(-10, 14),
-      vy: rand(20, 48),
+      r:
+        kind === "flake"
+          ? rand(5, 9.5)
+          : kind === "sparkle"
+            ? rand(3, 5.5)
+            : rand(2, 5.2),
+      vx: rand(-12, 16),
+      vy: kind === "sparkle" ? rand(10, 22) : rand(22, 54),
       rot: rand(0, 6.28),
-      vr: rand(-1, 1),
+      vr: rand(-1.2, 1.2),
       sway: rand(0, 6.28),
-      kind: isStar ? "flake" : "dot",
-      color: Math.random() < 0.18 ? "#fde68a" : "#ffffff",
-      alpha: rand(0.42, 0.88),
+      kind,
+      color: kind === "sparkle" ? "#fef08a" : "#ffffff",
+      alpha: kind === "flake" ? rand(0.6, 0.94) : rand(0.4, 0.85),
     };
   }
   if (type === "autumn") {
@@ -245,7 +394,6 @@ function makeAmbientItem(type, randomY = true) {
       alpha: rand(0.18, 0.45),
     };
   }
-  // arcane
   return {
     x,
     y,
@@ -262,7 +410,7 @@ function makeAmbientItem(type, randomY = true) {
 }
 
 function tickAmbient(now) {
-  if (!ambType || document.hidden || reducedMotion()) {
+  if (!ambType || document.hidden || reducedMotion() || ambPaused) {
     ambRaf = 0;
     return;
   }
@@ -305,14 +453,19 @@ function tickAmbient(now) {
     ambCtx.globalAlpha = p.alpha;
     ambCtx.fillStyle = p.color;
     ambCtx.strokeStyle = p.color;
-    if (ambType === "sakura" || (ambType === "tet" && p.kind === "petal")) {
+    if (ambType === "tet" && p.kind === "flower") {
+      drawBlossom(ambCtx, p.x, p.y, p.r, p.rot);
+    } else if (ambType === "sakura" || (ambType === "tet" && p.kind === "petal")) {
       drawPetal(ambCtx, p.x, p.y, p.r, p.rot);
     } else if (ambType === "autumn") {
       drawLeaf(ambCtx, p.x, p.y, p.r, p.rot);
     } else if (ambType === "noel" && p.kind === "flake") {
       drawSnowflake(ambCtx, p.x, p.y, p.r, p.rot);
-    } else if (ambType === "arcane" && p.kind === "star") {
-      ambCtx.globalAlpha = p.alpha * (0.65 + 0.35 * Math.sin(p.sway * 2.2));
+    } else if (
+      (ambType === "noel" && p.kind === "sparkle") ||
+      (ambType === "arcane" && p.kind === "star")
+    ) {
+      ambCtx.globalAlpha = p.alpha * (0.55 + 0.45 * Math.sin(p.sway * 2.5));
       drawStar(ambCtx, p.x, p.y, p.r, 4, p.rot);
     } else {
       ambCtx.beginPath();
@@ -321,17 +474,11 @@ function tickAmbient(now) {
     }
     ambCtx.restore();
 
-    const out =
-      p.y > ambH + 45 ||
-      p.y < -55 ||
-      p.x > ambW + 55 ||
-      p.x < -55;
-    if (out) {
+    if (p.y > ambH + 45 || p.y < -55 || p.x > ambW + 55 || p.x < -55) {
       ambItems[i] = makeAmbientItem(ambType, false);
     }
   }
 
-  // Soft rain ripples
   if (ambType === "rain" && ambRipples.length) {
     for (let i = ambRipples.length - 1; i >= 0; i--) {
       const rp = ambRipples[i];
@@ -367,23 +514,28 @@ export function setAmbient(type) {
   const count =
     ambType === "rain"
       ? mobile
-        ? 44
-        : 68
-      : mobile
-        ? 24
-        : 38;
+        ? 52
+        : 82
+      : ambType === "noel"
+        ? mobile
+          ? 38
+          : 56
+        : mobile
+          ? 28
+          : 44;
   ambItems = Array.from({ length: count }, () => makeAmbientItem(ambType, true));
   ambRipples = [];
   ambLast = performance.now();
   ambRaf = requestAnimationFrame(tickAmbient);
 }
 
-// ---------- 2. Move Burst & Winning Beam Overlay Canvas ----------
+// ---------- 2. SSS Move Burst & Winning Beam Overlay Canvas ----------
 let fxCanvas,
   fxCtx,
   fxParts = [],
   fxRings = [],
   fxBeams = [],
+  fxFlashes = [],
   fxRaf = 0,
   fxW = 0,
   fxH = 0,
@@ -408,11 +560,66 @@ function ensureFxCanvas() {
   addEventListener("resize", resize);
 }
 
+function drawShape(ctx, shape, pt, scale) {
+  const r = pt.r * scale;
+  if (shape === "spark") {
+    ctx.lineWidth = Math.max(1.6, r * 0.55);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(pt.x, pt.y);
+    ctx.lineTo(pt.x - pt.vx * 0.036, pt.y - pt.vy * 0.036);
+    ctx.stroke();
+  } else if (shape === "star") drawStar(ctx, pt.x, pt.y, r, 4, pt.rot);
+  else if (shape === "star5") drawStar(ctx, pt.x, pt.y, r, 5, pt.rot);
+  else if (shape === "petal") drawPetal(ctx, pt.x, pt.y, r, pt.rot);
+  else if (shape === "blossom") drawBlossom(ctx, pt.x, pt.y, r, pt.rot);
+  else if (shape === "diamond") drawDiamond(ctx, pt.x, pt.y, r, pt.rot);
+  else if (shape === "heart") drawHeart(ctx, pt.x, pt.y, r, pt.rot * 0.25);
+  else if (shape === "coin") drawCoin(ctx, pt.x, pt.y, r, pt.rot);
+  else if (shape === "leaf") drawLeaf(ctx, pt.x, pt.y, r, pt.rot);
+  else if (shape === "flake") drawSnowflake(ctx, pt.x, pt.y, r, pt.rot);
+  else if (shape === "bat") drawBat(ctx, pt.x, pt.y, r, pt.rot);
+  else if (shape === "paw") drawPaw(ctx, pt.x, pt.y, r, pt.rot);
+  else if (shape === "bubble") drawBubble(ctx, pt.x, pt.y, r);
+  else if (shape === "crescent") drawCrescent(ctx, pt.x, pt.y, r, pt.rot);
+  else if (shape === "feather") drawFeather(ctx, pt.x, pt.y, r, pt.rot);
+  else if (shape === "sprinkle") drawSprinkle(ctx, pt.x, pt.y, r, pt.rot);
+  else if (shape === "pixel") drawPixel(ctx, pt.x, pt.y, r);
+  else {
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
 function tickFx(now) {
   const dt = Math.min(0.05, Math.max(0.004, (now - fxLast) / 1000));
   fxLast = now;
   fxCtx.clearRect(0, 0, fxW, fxH);
 
+  // Soft radial micro-flashes on cell placement
+  for (let i = fxFlashes.length - 1; i >= 0; i--) {
+    const f = fxFlashes[i];
+    f.t += dt;
+    if (f.t >= f.dur) {
+      fxFlashes.splice(i, 1);
+      continue;
+    }
+    const p = f.t / f.dur;
+    const rad = f.r * (0.4 + p * 0.9);
+    const grad = fxCtx.createRadialGradient(f.x, f.y, 0, f.x, f.y, rad);
+    grad.addColorStop(0, f.color);
+    grad.addColorStop(1, "transparent");
+    fxCtx.save();
+    fxCtx.globalAlpha = (1 - p) * 0.48;
+    fxCtx.fillStyle = grad;
+    fxCtx.beginPath();
+    fxCtx.arc(f.x, f.y, rad, 0, Math.PI * 2);
+    fxCtx.fill();
+    fxCtx.restore();
+  }
+
+  // Winning 5-in-a-row stylized energy beams
   for (let i = fxBeams.length - 1; i >= 0; i--) {
     const b = fxBeams[i];
     b.t += dt;
@@ -421,29 +628,76 @@ function tickFx(now) {
       continue;
     }
     const p = b.t / b.dur;
-    const grow = Math.min(1, p * 2.4);
+    const grow = Math.min(1, p * 2.5);
     const alpha = p < 0.55 ? 1 : 1 - (p - 0.55) / 0.45;
     const ex = b.x1 + (b.x2 - b.x1) * grow,
       ey = b.y1 + (b.y2 - b.y1) * grow;
+
     fxCtx.save();
     fxCtx.lineCap = "round";
-    fxCtx.globalAlpha = alpha * 0.35;
-    fxCtx.strokeStyle = b.glow;
-    fxCtx.lineWidth = 18;
-    fxCtx.beginPath();
-    fxCtx.moveTo(b.x1, b.y1);
-    fxCtx.lineTo(ex, ey);
-    fxCtx.stroke();
-    fxCtx.globalAlpha = alpha * 0.95;
-    fxCtx.strokeStyle = b.color;
-    fxCtx.lineWidth = 5;
-    fxCtx.beginPath();
-    fxCtx.moveTo(b.x1, b.y1);
-    fxCtx.lineTo(ex, ey);
-    fxCtx.stroke();
+    fxCtx.lineJoin = "round";
+
+    if (b.style === "lightning") {
+      // Crackling electric lightning bolt!
+      const segs = 9;
+      const dx = ex - b.x1,
+        dy = ey - b.y1;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len,
+        ny = dx / len;
+      const drawBolt = (width, color, a) => {
+        fxCtx.globalAlpha = a;
+        fxCtx.strokeStyle = color;
+        fxCtx.lineWidth = width;
+        fxCtx.beginPath();
+        fxCtx.moveTo(b.x1, b.y1);
+        for (let s = 1; s < segs; s++) {
+          const frac = s / segs;
+          const jitter = Math.sin(s * 7.3 + p * 38) * 9;
+          fxCtx.lineTo(b.x1 + dx * frac + nx * jitter, b.y1 + dy * frac + ny * jitter);
+        }
+        fxCtx.lineTo(ex, ey);
+        fxCtx.stroke();
+      };
+      drawBolt(18, b.glow, alpha * 0.36);
+      drawBolt(5, "#ffffff", alpha * 0.96);
+    } else if (b.style === "rainbow") {
+      const grad = fxCtx.createLinearGradient(b.x1, b.y1, b.x2, b.y2);
+      grad.addColorStop(0, "#f472b6");
+      grad.addColorStop(0.33, "#facc15");
+      grad.addColorStop(0.66, "#34d399");
+      grad.addColorStop(1, "#38bdf8");
+      fxCtx.globalAlpha = alpha * 0.48;
+      fxCtx.strokeStyle = grad;
+      fxCtx.lineWidth = 22;
+      fxCtx.beginPath();
+      fxCtx.moveTo(b.x1, b.y1);
+      fxCtx.lineTo(ex, ey);
+      fxCtx.stroke();
+      fxCtx.globalAlpha = alpha * 0.95;
+      fxCtx.strokeStyle = "#ffffff";
+      fxCtx.lineWidth = 5;
+      fxCtx.stroke();
+    } else {
+      fxCtx.globalAlpha = alpha * 0.38;
+      fxCtx.strokeStyle = b.glow;
+      fxCtx.lineWidth = 20;
+      fxCtx.beginPath();
+      fxCtx.moveTo(b.x1, b.y1);
+      fxCtx.lineTo(ex, ey);
+      fxCtx.stroke();
+      fxCtx.globalAlpha = alpha * 0.95;
+      fxCtx.strokeStyle = b.color;
+      fxCtx.lineWidth = 5.5;
+      fxCtx.beginPath();
+      fxCtx.moveTo(b.x1, b.y1);
+      fxCtx.lineTo(ex, ey);
+      fxCtx.stroke();
+    }
     fxCtx.restore();
   }
 
+  // Shockwave / Sigil / Hex / Pixel Square Rings
   for (let i = fxRings.length - 1; i >= 0; i--) {
     const r = fxRings[i];
     r.t += dt;
@@ -457,11 +711,11 @@ function tickFx(now) {
     fxCtx.save();
     fxCtx.globalAlpha = (1 - p) * r.alpha;
     fxCtx.strokeStyle = r.color;
-    fxCtx.lineWidth = Math.max(1, r.width * (1 - p * 0.65));
+    fxCtx.lineWidth = Math.max(1.2, r.width * (1 - p * 0.65));
     if (r.dash) fxCtx.setLineDash(r.dash);
     fxCtx.translate(r.x, r.y);
     if (r.spin) fxCtx.rotate(p * r.spin);
-    if (r.hex) {
+    if (r.poly === 6) {
       fxCtx.beginPath();
       for (let k = 0; k < 6; k++) {
         const a = (k * Math.PI) / 3;
@@ -472,6 +726,8 @@ function tickFx(now) {
       }
       fxCtx.closePath();
       fxCtx.stroke();
+    } else if (r.poly === 4) {
+      fxCtx.strokeRect(-rad, -rad, rad * 2, rad * 2);
     } else {
       fxCtx.beginPath();
       fxCtx.arc(0, 0, rad, 0, Math.PI * 2);
@@ -480,6 +736,7 @@ function tickFx(now) {
     fxCtx.restore();
   }
 
+  // Burst Particles
   for (let i = fxParts.length - 1; i >= 0; i--) {
     const pt = fxParts[i];
     pt.t += dt;
@@ -488,49 +745,24 @@ function tickFx(now) {
       continue;
     }
     const p = pt.t / pt.dur;
-    pt.vx *= Math.pow(pt.drag ?? 0.94, dt * 60);
-    pt.vy = pt.vy * Math.pow(pt.drag ?? 0.94, dt * 60) + (pt.g || 0) * dt;
+    const d = Math.pow(pt.drag ?? 0.93, dt * 60);
+    pt.vx *= d;
+    pt.vy = pt.vy * d + (pt.g || 0) * dt;
     pt.x += pt.vx * dt;
     pt.y += pt.vy * dt;
     pt.rot += (pt.vr || 0) * dt;
-    const alpha = Math.max(0, 1 - p ** 1.6);
-    const scale = 1 - p * 0.35;
+    const alpha = Math.max(0, 1 - p ** 1.65);
+    const scale = 1 - p * 0.3;
 
     fxCtx.save();
     fxCtx.globalAlpha = alpha;
     fxCtx.fillStyle = pt.color;
     fxCtx.strokeStyle = pt.color;
-    if (pt.shape === "spark") {
-      fxCtx.lineWidth = Math.max(1.5, pt.r * 0.55);
-      fxCtx.lineCap = "round";
-      fxCtx.beginPath();
-      fxCtx.moveTo(pt.x, pt.y);
-      fxCtx.lineTo(pt.x - pt.vx * 0.032, pt.y - pt.vy * 0.032);
-      fxCtx.stroke();
-    } else if (pt.shape === "star") {
-      drawStar(fxCtx, pt.x, pt.y, pt.r * scale, 4, pt.rot);
-    } else if (pt.shape === "petal") {
-      drawPetal(fxCtx, pt.x, pt.y, pt.r * scale, pt.rot);
-    } else if (pt.shape === "diamond") {
-      drawDiamond(fxCtx, pt.x, pt.y, pt.r * scale, pt.rot);
-    } else if (pt.shape === "heart") {
-      drawHeart(fxCtx, pt.x, pt.y, pt.r * scale, pt.rot);
-    } else if (pt.shape === "coin") {
-      drawCoin(fxCtx, pt.x, pt.y, pt.r * scale, pt.rot);
-    } else if (pt.shape === "ring") {
-      fxCtx.lineWidth = 1.6;
-      fxCtx.beginPath();
-      fxCtx.arc(pt.x, pt.y, pt.r * scale, 0, Math.PI * 2);
-      fxCtx.stroke();
-    } else {
-      fxCtx.beginPath();
-      fxCtx.arc(pt.x, pt.y, pt.r * scale, 0, Math.PI * 2);
-      fxCtx.fill();
-    }
+    drawShape(fxCtx, pt.shape, pt, scale);
     fxCtx.restore();
   }
 
-  if (fxParts.length || fxRings.length || fxBeams.length) {
+  if (fxParts.length || fxRings.length || fxBeams.length || fxFlashes.length) {
     fxRaf = requestAnimationFrame(tickFx);
   } else {
     fxRaf = 0;
@@ -543,13 +775,13 @@ function kickFx() {
   fxRaf = requestAnimationFrame(tickFx);
 }
 
-const BURST_PRESETS = {
+const FX_PRESETS = {
   basic: {
     xColors: ["#3b82f6", "#93c5fd"],
     oColors: ["#f43f5e", "#fda4af"],
-    ring: (c) => ({ color: c, width: 2.5, alpha: 0.55 }),
+    ring: { width: 2.5, alpha: 0.55 },
+    shapes: ["dot"],
     count: 6,
-    shape: "dot",
     speed: [45, 95],
     r: [2.2, 3.8],
     dur: [0.28, 0.42],
@@ -557,135 +789,299 @@ const BURST_PRESETS = {
   neon: {
     xColors: ["#00e5ff", "#80f8ff", "#3b82f6"],
     oColors: ["#ff3fa4", "#ff9cf5", "#a855f7"],
-    ring: (c) => ({ color: c, width: 3.5, alpha: 0.9, dash: [8, 5], spin: 2.5 }),
-    count: 14,
-    shape: "spark",
-    speed: [95, 195],
-    r: [3.2, 5.2],
-    dur: [0.32, 0.52],
+    ring: { width: 3.6, alpha: 0.92, dash: [8, 5], spin: 2.8, double: true },
+    shapes: ["spark", "diamond"],
+    count: 16,
+    speed: [95, 205],
+    r: [3.2, 5.5],
+    dur: [0.34, 0.55],
+    beam: "lightning",
   },
   arcane: {
     xColors: ["#fde047", "#60a5fa", "#fffbeb"],
     oColors: ["#e879f9", "#a855f7", "#fde047"],
-    ring: (c) => ({ color: c, width: 3, alpha: 0.85, dash: [5, 5], spin: 3.2 }),
-    count: 13,
-    shape: "star",
-    speed: [45, 115],
-    g: -40,
-    r: [4, 7.5],
-    dur: [0.45, 0.72],
-  },
-  sakura: {
-    xColors: ["#ff9ec4", "#60a5fa", "#ffd6e8"],
-    oColors: ["#ff7eb3", "#ffb8d6", "#fff0f6"],
-    ring: (c) => ({ color: c, width: 2.5, alpha: 0.72 }),
-    count: 11,
-    shape: "petal",
-    speed: [45, 110],
-    g: 65,
-    r: [4.5, 7.5],
-    dur: [0.5, 0.82],
+    ring: { width: 3.2, alpha: 0.88, dash: [5, 5], spin: 3.4, double: true },
+    shapes: ["star", "diamond"],
+    count: 15,
+    speed: [48, 120],
+    g: -45,
+    r: [4.2, 7.8],
+    dur: [0.46, 0.75],
   },
   frost: {
     xColors: ["#e0f7ff", "#38bdf8", "#7dd3fc"],
     oColors: ["#f0f9ff", "#7dd3fc", "#0ea5e9"],
-    ring: (c) => ({ color: c, width: 3, alpha: 0.88, hex: true, spin: 0.9 }),
-    count: 12,
-    shape: "diamond",
-    speed: [65, 145],
-    r: [3.8, 7],
-    dur: [0.38, 0.62],
+    ring: { width: 3.2, alpha: 0.9, poly: 6, spin: 1.1, double: true },
+    shapes: ["flake", "diamond"],
+    count: 14,
+    speed: [60, 145],
+    r: [4.2, 7.5],
+    dur: [0.42, 0.68],
+  },
+  noel: {
+    xColors: ["#ef4444", "#ffffff", "#fde047"],
+    oColors: ["#facc15", "#ffffff", "#34d399"],
+    ring: { width: 3.2, alpha: 0.85, dash: [6, 4], spin: 1.8, double: true },
+    shapes: ["flake", "star5", "dot"],
+    count: 15,
+    speed: [55, 135],
+    g: 45,
+    r: [4.5, 7.8],
+    dur: [0.48, 0.78],
+    beam: "rainbow",
+  },
+  halloween: {
+    xColors: ["#f97316", "#facc15", "#a855f7"],
+    oColors: ["#c084fc", "#e0e7ff", "#f97316"],
+    ring: { width: 3.5, alpha: 0.9, dash: [7, 4], spin: -2.6, double: true },
+    shapes: ["bat", "star", "dot"],
+    count: 15,
+    speed: [65, 150],
+    g: -38,
+    r: [5, 8.5],
+    dur: [0.48, 0.8],
+  },
+  tet: {
+    xColors: ["#facc15", "#fde047", "#ef4444"],
+    oColors: ["#ff7eb3", "#fbcfe8", "#fde047"],
+    ring: { width: 3.2, alpha: 0.88, dash: [6, 4], spin: 2.2, double: true },
+    shapes: ["blossom", "petal", "coin"],
+    count: 15,
+    speed: [58, 145],
+    g: 95,
+    r: [4.5, 7.8],
+    dur: [0.48, 0.8],
+  },
+  midautumn: {
+    xColors: ["#ef4444", "#fde047", "#fb923c"],
+    oColors: ["#fef08a", "#e0e7ff", "#818cf8"],
+    ring: { width: 3.2, alpha: 0.88, dash: [5, 5], spin: 2.4, double: true },
+    shapes: ["star5", "crescent", "spark"],
+    count: 15,
+    speed: [55, 135],
+    g: -35,
+    r: [4.5, 7.5],
+    dur: [0.48, 0.78],
+  },
+  paw: {
+    xColors: ["#fb923c", "#fde047", "#fda4af"],
+    oColors: ["#60a5fa", "#fbcfe8", "#fde047"],
+    ring: { width: 3, alpha: 0.82 },
+    shapes: ["paw", "heart", "star"],
+    count: 13,
+    speed: [50, 125],
+    g: -30,
+    r: [4.5, 7.5],
+    dur: [0.46, 0.74],
+    beam: "rainbow",
+  },
+  kawaii: {
+    xColors: ["#4ade80", "#86efac", "#fde047"],
+    oColors: ["#f472b6", "#fbcfe8", "#fde047"],
+    ring: { width: 3, alpha: 0.82, double: true },
+    shapes: ["heart", "star", "bubble"],
+    count: 14,
+    speed: [50, 125],
+    g: -45,
+    r: [4.2, 6.8],
+    dur: [0.46, 0.75],
+    beam: "rainbow",
+  },
+  water: {
+    xColors: ["#4ade80", "#38bdf8", "#a7f3d0"],
+    oColors: ["#fde047", "#38bdf8", "#fb923c"],
+    ring: { width: 3, alpha: 0.82, double: true },
+    shapes: ["bubble", "dot", "star"],
+    count: 14,
+    speed: [55, 130],
+    g: -55,
+    r: [4.2, 7.5],
+    dur: [0.48, 0.8],
+  },
+  feather: {
+    xColors: ["#f97316", "#fde047", "#fb7185"],
+    oColors: ["#e0f2fe", "#ffffff", "#fde047"],
+    ring: { width: 3, alpha: 0.82 },
+    shapes: ["feather", "star", "spark"],
+    count: 13,
+    speed: [48, 120],
+    g: 40,
+    r: [4.8, 8],
+    dur: [0.52, 0.84],
+  },
+  solar: {
+    xColors: ["#fde047", "#fb923c", "#fffbeb"],
+    oColors: ["#818cf8", "#e0e7ff", "#fde047"],
+    ring: { width: 3.4, alpha: 0.9, dash: [8, 4], spin: 2.5, double: true },
+    shapes: ["star", "crescent", "spark"],
+    count: 16,
+    speed: [62, 150],
+    g: -30,
+    r: [4.5, 7.8],
+    dur: [0.45, 0.76],
   },
   flame: {
     xColors: ["#fef08a", "#fb923c", "#ef4444"],
-    oColors: ["#fde047", "#f97316", "#dc2626"],
-    ring: (c) => ({ color: c, width: 4, alpha: 0.88 }),
+    oColors: ["#e0f7ff", "#38bdf8", "#7dd3fc"],
+    ring: { width: 4, alpha: 0.9, double: true },
+    shapes: ["spark", "diamond", "flake"],
+    count: 16,
+    speed: [72, 168],
+    g: -95,
+    r: [3.8, 6.8],
+    dur: [0.38, 0.68],
+  },
+  space: {
+    xColors: ["#ef4444", "#fde047", "#38bdf8"],
+    oColors: ["#4ade80", "#a5f3fc", "#fde047"],
+    ring: { width: 3.4, alpha: 0.9, dash: [10, 5], spin: 3.2, double: true },
+    shapes: ["star5", "spark", "bubble"],
+    count: 16,
+    speed: [80, 175],
+    r: [3.8, 6.8],
+    dur: [0.4, 0.7],
+    beam: "lightning",
+  },
+  angel: {
+    xColors: ["#fef08a", "#ffffff", "#7dd3fc"],
+    oColors: ["#a855f7", "#ef4444", "#fde047"],
+    ring: { width: 3.2, alpha: 0.88, double: true },
+    shapes: ["feather", "star", "spark"],
     count: 15,
-    shape: "spark",
-    speed: [70, 160],
-    g: -115,
-    r: [3.2, 5.8],
-    dur: [0.36, 0.65],
-  },
-  tet: {
-    xColors: ["#fde047", "#ef4444", "#facc15"],
-    oColors: ["#facc15", "#fef08a", "#dc2626"],
-    ring: (c) => ({ color: c, width: 3.2, alpha: 0.85, dash: [6, 4], spin: 2 }),
-    count: 12,
-    shape: "coin",
-    speed: [60, 145],
-    g: 130,
-    r: [4.2, 6.5],
-    dur: [0.46, 0.76],
-  },
-  kawaii: {
-    xColors: ["#60a5fa", "#fde047", "#a5f3fc"],
-    oColors: ["#f472b6", "#fbcfe8", "#fde047"],
-    ring: (c) => ({ color: c, width: 3, alpha: 0.78 }),
-    count: 12,
-    shape: "heart",
-    speed: [48, 118],
+    speed: [58, 138],
     g: -45,
-    r: [3.8, 6.2],
-    dur: [0.44, 0.72],
+    r: [4.6, 8],
+    dur: [0.48, 0.8],
   },
+  knight: {
+    xColors: ["#60a5fa", "#fde047", "#ffffff"],
+    oColors: ["#a855f7", "#fde047", "#e879f9"],
+    ring: { width: 3.5, alpha: 0.88, poly: 6, spin: 2, double: true },
+    shapes: ["spark", "star", "diamond"],
+    count: 15,
+    speed: [75, 165],
+    r: [4, 7],
+    dur: [0.38, 0.66],
+  },
+  candy: {
+    xColors: ["#facc15", "#ef4444", "#22c55e"],
+    oColors: ["#f472b6", "#38bdf8", "#fde047", "#a3e635"],
+    ring: { width: 3.2, alpha: 0.85, double: true },
+    shapes: ["sprinkle", "star", "heart"],
+    count: 16,
+    speed: [55, 140],
+    g: 85,
+    r: [4.2, 7],
+    dur: [0.46, 0.78],
+    beam: "rainbow",
+  },
+  boba: {
+    xColors: ["#78350f", "#d99b66", "#fde68a"],
+    oColors: ["#4ade80", "#ffffff", "#f472b6"],
+    ring: { width: 3, alpha: 0.82, double: true },
+    shapes: ["dot", "bubble", "heart"],
+    count: 15,
+    speed: [52, 132],
+    g: 95,
+    r: [4, 7.2],
+    dur: [0.46, 0.78],
+    beam: "rainbow",
+  },
+  sakura: {
+    xColors: ["#ff7eb3", "#ffb8d6", "#ffd6e8"],
+    oColors: ["#ef4444", "#f97316", "#facc15"],
+    ring: { width: 2.8, alpha: 0.78 },
+    shapes: ["petal", "leaf"],
+    count: 14,
+    speed: [50, 125],
+    g: 60,
+    r: [5, 8.2],
+    dur: [0.52, 0.86],
+  },
+  pixel: {
+    xColors: ["#ef4444", "#fca5a5", "#fde047"],
+    oColors: ["#22d3ee", "#a5f3fc", "#fde047"],
+    ring: { width: 3.2, alpha: 0.92, poly: 4, double: true },
+    shapes: ["pixel"],
+    count: 16,
+    speed: [85, 185],
+    r: [3.6, 5.5],
+    dur: [0.34, 0.58],
+    beam: "lightning",
+  },
+};
+
+const presetFor = (skinId) => {
+  const skin = skinById(skinId);
+  return FX_PRESETS[skin.fx] ?? FX_PRESETS.basic;
 };
 
 export function burstAt(x, y, owner = 1, skinId = "basic", power = 1) {
   if (reducedMotion()) return;
   ensureFxCanvas();
-  const cfg = BURST_PRESETS[skinId] ?? BURST_PRESETS.basic;
+  const cfg = presetFor(skinId);
   const palette = owner === 1 ? cfg.xColors : cfg.oColors;
   const mainColor = palette[0];
-  const rCfg = cfg.ring(mainColor);
+
+  if (skinId !== "basic") {
+    fxFlashes.push({
+      x,
+      y,
+      r: 36 * power,
+      color: mainColor,
+      t: 0,
+      dur: 0.28,
+    });
+  }
 
   fxRings.push({
     x,
     y,
     r0: 8 * power,
-    r1: (skinId === "basic" ? 28 : 42) * power,
+    r1: (skinId === "basic" ? 28 : 46) * power,
     t: 0,
-    dur: skinId === "basic" ? 0.3 : 0.44,
-    ...rCfg,
+    dur: skinId === "basic" ? 0.3 : 0.46,
+    color: mainColor,
+    ...cfg.ring,
   });
 
-  if (skinId === "neon" || skinId === "arcane" || skinId === "flame") {
+  if (cfg.ring.double) {
     fxRings.push({
       x,
       y,
       r0: 4,
-      r1: 28 * power,
+      r1: 30 * power,
       t: 0,
       dur: 0.34,
       color: palette[1] || mainColor,
-      width: 2,
-      alpha: 0.7,
-      spin: -2.4,
+      width: 2.2,
+      alpha: 0.72,
+      poly: cfg.ring.poly,
+      spin: -(cfg.ring.spin || 2),
     });
   }
 
   const count = Math.round(cfg.count * power);
   for (let i = 0; i < count; i++) {
-    const angle = (i / count) * Math.PI * 2 + rand(-0.32, 0.32);
+    const angle = (i / count) * Math.PI * 2 + rand(-0.3, 0.3);
     const spd = rand(cfg.speed[0], cfg.speed[1]) * power;
-    let shape = cfg.shape;
-    if (skinId === "kawaii" && i % 3 === 0) shape = "star";
-    if (skinId === "kawaii" && i % 4 === 0) shape = "ring";
-    if (skinId === "tet" && i % 2 === 0) shape = "spark";
+    let shape = cfg.shapes[i % cfg.shapes.length];
+    if (skinId === "sakura") shape = owner === 1 ? "petal" : "leaf";
+    if (skinId === "dragonice") shape = owner === 1 ? "spark" : i % 2 ? "flake" : "diamond";
     fxParts.push({
       x,
       y,
       vx: Math.cos(angle) * spd,
-      vy: Math.sin(angle) * spd - (cfg.g && cfg.g < 0 ? 25 : 0),
+      vy: Math.sin(angle) * spd - (cfg.g && cfg.g < 0 ? 28 : 0),
       g: cfg.g || 0,
-      r: rand(cfg.r[0], cfg.r[1]) * Math.min(1.3, power),
+      r: rand(cfg.r[0], cfg.r[1]) * Math.min(1.32, power),
       rot: rand(0, 6.28),
-      vr: rand(-7, 7),
+      vr: rand(-7.5, 7.5),
       color: pick(palette),
       shape,
       t: 0,
       dur: rand(cfg.dur[0], cfg.dur[1]),
-      drag: skinId === "neon" ? 0.91 : 0.94,
+      drag: skinId === "pixel" || skinId === "neon" ? 0.91 : 0.94,
     });
   }
   kickFx();
@@ -694,7 +1090,7 @@ export function burstAt(x, y, owner = 1, skinId = "basic", power = 1) {
 export function celebrateLine(points, winner = 1, skinId = "basic") {
   if (reducedMotion() || !points.length) return;
   ensureFxCanvas();
-  const cfg = BURST_PRESETS[skinId] ?? BURST_PRESETS.basic;
+  const cfg = presetFor(skinId);
   const palette = winner === 1 ? cfg.xColors : cfg.oColors;
   if (points.length >= 2) {
     const a = points[0],
@@ -706,17 +1102,18 @@ export function celebrateLine(points, winner = 1, skinId = "basic") {
       y2: b.y,
       color: "#ffffff",
       glow: palette[0],
+      style: cfg.beam || "glow",
       t: 0,
-      dur: 0.68,
+      dur: 0.72,
     });
     kickFx();
   }
   points.forEach((pt, idx) => {
-    setTimeout(() => burstAt(pt.x, pt.y, winner, skinId, 1.25), idx * 75);
+    setTimeout(() => burstAt(pt.x, pt.y, winner, skinId, 1.32), idx * 72);
   });
 }
 
-// ---------- 3. Result Dialog Win & Lose Bespoke VFX ----------
+// ---------- 3. Result Dialog Bespoke Win & Lose VFX ----------
 let resRaf = 0;
 
 export function stopResultFX() {
@@ -739,60 +1136,86 @@ export function startResultFX(container, win, skinId = "basic") {
   canvas.height = Math.round(h * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  const items = [];
-  const winPalettes = {
-    basic: ["#ffba18", "#2f8aff", "#16c8a5", "#ff6562", "#9664f6"],
-    neon: ["#00e5ff", "#ff3fa4", "#a855f7", "#80f8ff", "#fef08a"],
-    arcane: ["#fde047", "#c084fc", "#818cf8", "#f0abfc", "#fffbeb"],
-    sakura: ["#ff7eb3", "#ffb3d1", "#ffd6e8", "#ffe4f0", "#fde047"],
-    frost: ["#e0f7ff", "#7dd3fc", "#38bdf8", "#ffffff", "#bae6fd"],
-    flame: ["#fef08a", "#fb923c", "#f97316", "#ef4444", "#fffbeb"],
-    tet: ["#facc15", "#ef4444", "#fde047", "#fb923c", "#dc2626"],
-    kawaii: ["#f472b6", "#60a5fa", "#fde047", "#34d399", "#c084fc"],
-  };
-  const losePalettes = {
-    basic: ["#94a3b8", "#cbd5e1", "#93c5fd"],
-    neon: ["#00e5ff", "#f43f9c", "#64748b"],
-    arcane: ["#a855f7", "#6d28d9", "#c4b5fd"],
-    sakura: ["#f9a8d4", "#fbcfe8", "#cbd5e1"],
-    frost: ["#bae6fd", "#e0f2fe", "#94a3b8"],
-    flame: ["#9ca3af", "#6b7280", "#fb923c"],
-    tet: ["#ef4444", "#f59e0b", "#fca5a5"],
-    kawaii: ["#60a5fa", "#93c5fd", "#bfdbfe"],
-  };
-  const palette = (win ? winPalettes : losePalettes)[skinId] ?? winPalettes.basic;
+  const skin = skinById(skinId);
+  const cfg = presetFor(skinId);
+  const palette = win
+    ? [...cfg.xColors, ...cfg.oColors]
+    : skin.loseEffect === "spooky"
+      ? ["#a855f7", "#6b21a8", "#f97316"]
+      : skin.loseEffect === "glitch"
+        ? ["#00e5ff", "#f43f9c", "#64748b"]
+        : skin.loseEffect === "freeze"
+          ? ["#bae6fd", "#e0f2fe", "#94a3b8"]
+          : skin.loseEffect === "ash"
+            ? ["#9ca3af", "#6b7280", "#fb923c"]
+            : skin.loseEffect === "cloud"
+              ? ["#60a5fa", "#93c5fd", "#bfdbfe"]
+              : ["#94a3b8", "#cbd5e1", ...cfg.oColors.slice(0, 1)];
 
-  const count = win ? 44 : 26;
+  const count = win ? 48 : 28;
+  const items = [];
+  const explosiveWin = [
+    "neon",
+    "flame",
+    "tet",
+    "halloween",
+    "space",
+    "pixel",
+    "midautumn",
+  ].includes(skin.fx);
+
   for (let i = 0; i < count; i++) {
+    const winShape =
+      skin.fx === "basic" ? "confetti" : cfg.shapes[i % cfg.shapes.length];
+    const loseShape =
+      skin.loseEffect === "spooky"
+        ? "bat"
+        : skin.loseEffect === "cloud"
+          ? "drop"
+          : skin.loseEffect === "freeze"
+            ? "flake"
+            : skin.loseEffect === "glitch"
+              ? "pixel"
+              : skin.loseEffect === "petals"
+                ? "petal"
+                : skin.loseEffect === "mist"
+                  ? "star"
+                  : "dot";
+
     if (win) {
-      const burst = skinId === "flame" || skinId === "tet" || skinId === "neon";
       const ang = rand(-Math.PI * 0.9, -Math.PI * 0.1);
-      const spd = rand(110, 260);
+      const spd = rand(115, 270);
       items.push({
-        x: burst ? w * rand(0.25, 0.75) : rand(0, w),
-        y: burst ? h * rand(0.2, 0.45) : rand(-h * 0.6, -10),
-        vx: burst ? Math.cos(ang) * spd : rand(-36, 36),
-        vy: burst ? Math.sin(ang) * spd : rand(65, 150),
-        g: burst ? 210 : 45,
-        r: rand(4.5, 9),
+        x: explosiveWin ? w * rand(0.2, 0.8) : rand(0, w),
+        y: explosiveWin ? h * rand(0.18, 0.45) : rand(-h * 0.65, -10),
+        vx: explosiveWin ? Math.cos(ang) * spd : rand(-38, 38),
+        vy: explosiveWin ? Math.sin(ang) * spd : rand(68, 155),
+        g: explosiveWin ? 215 : 42,
+        r: rand(4.8, 9.2),
         rot: rand(0, 6.28),
         vr: rand(-5, 5),
         color: pick(palette),
-        alpha: rand(0.75, 1),
+        shape: winShape,
+        alpha: rand(0.76, 1),
       });
     } else {
-      const rises = skinId === "flame" || skinId === "arcane";
+      const rises = skin.loseEffect === "ash" || skin.loseEffect === "mist";
       items.push({
         x: rand(10, w - 10),
         y: rand(0, h),
-        vx: rand(-14, 14),
-        vy: rises ? rand(-32, -14) : skinId === "kawaii" ? rand(75, 120) : rand(18, 42),
-        r: rand(3.5, 7.5),
+        vx: rand(-16, 16),
+        vy: rises
+          ? rand(-32, -14)
+          : skin.loseEffect === "cloud"
+            ? rand(78, 128)
+            : rand(18, 46),
+        r: rand(4, 8),
         rot: rand(0, 6.28),
-        vr: rand(-1.5, 1.5),
+        vr: rand(-1.8, 1.8),
         sway: rand(0, 6.28),
         color: pick(palette),
-        alpha: rand(0.32, 0.68),
+        shape: loseShape,
+        alpha: rand(0.35, 0.72),
       });
     }
   }
@@ -810,12 +1233,11 @@ export function startResultFX(container, win, skinId = "basic") {
     const elapsed = (now - started) / 1000;
     ctx.clearRect(0, 0, w, h);
 
-    // Subtle glitch scanlines on Neon lose
-    if (!win && skinId === "neon" && Math.sin(elapsed * 19) > 0.78) {
-      ctx.fillStyle = "rgba(0, 229, 255, 0.1)";
+    if (!win && skin.loseEffect === "glitch" && Math.sin(elapsed * 20) > 0.72) {
+      ctx.fillStyle = "rgba(0, 229, 255, 0.12)";
+      ctx.fillRect(0, rand(0, h), w, rand(2, 7));
+      ctx.fillStyle = "rgba(244, 63, 156, 0.12)";
       ctx.fillRect(0, rand(0, h), w, rand(2, 6));
-      ctx.fillStyle = "rgba(244, 63, 156, 0.1)";
-      ctx.fillRect(0, rand(0, h), w, rand(2, 5));
     }
 
     for (const p of items) {
@@ -824,16 +1246,16 @@ export function startResultFX(container, win, skinId = "basic") {
         p.vy += p.g * dt;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
-        if (p.y > h + 20) {
+        if (p.y > h + 22) {
           p.y = -14;
           p.x = rand(0, w);
-          p.vy = rand(55, 130);
-          p.vx = rand(-28, 28);
-          p.g = 35;
+          p.vy = rand(58, 135);
+          p.vx = rand(-30, 30);
+          p.g = 36;
         }
       } else {
-        p.sway += dt * 1.6;
-        p.x += (p.vx + Math.sin(p.sway) * 10) * dt;
+        p.sway += dt * 1.7;
+        p.x += (p.vx + Math.sin(p.sway) * 11) * dt;
         p.y += p.vy * dt;
         if (p.y > h + 15) {
           p.y = -12;
@@ -848,53 +1270,23 @@ export function startResultFX(container, win, skinId = "basic") {
       ctx.globalAlpha = p.alpha;
       ctx.fillStyle = p.color;
       ctx.strokeStyle = p.color;
-
-      if (skinId === "sakura") {
-        drawPetal(ctx, p.x, p.y, p.r, p.rot);
-      } else if (skinId === "frost") {
-        if (win) drawSnowflake(ctx, p.x, p.y, p.r, p.rot);
-        else drawDiamond(ctx, p.x, p.y, p.r * 0.75, p.rot);
-      } else if (skinId === "arcane") {
-        drawStar(ctx, p.x, p.y, p.r, 4, p.rot);
-      } else if (skinId === "kawaii") {
-        if (win) drawHeart(ctx, p.x, p.y, p.r * 0.75, p.rot * 0.25);
-        else {
-          // Cute raindrop
-          ctx.beginPath();
-          ctx.moveTo(p.x, p.y - p.r);
-          ctx.quadraticCurveTo(p.x + p.r * 0.7, p.y + p.r * 0.2, p.x, p.y + p.r);
-          ctx.quadraticCurveTo(p.x - p.r * 0.7, p.y + p.r * 0.2, p.x, p.y - p.r);
-          ctx.fill();
-        }
-      } else if (skinId === "tet" && win) {
-        drawCoin(ctx, p.x, p.y, p.r * 0.85, p.rot);
-      } else if (skinId === "neon") {
+      if (p.shape === "confetti") {
         ctx.translate(p.x, p.y);
         ctx.rotate(p.rot);
-        ctx.fillRect(-p.r, -1.6, p.r * 2, 3.2);
-      } else if (skinId === "flame") {
-        if (win) drawDiamond(ctx, p.x, p.y, p.r * 0.8, p.rot);
-        else {
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.r * 0.55, 0, Math.PI * 2);
-          ctx.fill();
-        }
+        ctx.fillRect(-p.r * 0.42, -p.r * 0.72, p.r * 0.84, p.r * 1.44);
+      } else if (p.shape === "drop") {
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y - p.r);
+        ctx.quadraticCurveTo(p.x + p.r * 0.7, p.y + p.r * 0.2, p.x, p.y + p.r);
+        ctx.quadraticCurveTo(p.x - p.r * 0.7, p.y + p.r * 0.2, p.x, p.y - p.r);
+        ctx.fill();
       } else {
-        // Classic confetti strip or soft dot
-        if (win) {
-          ctx.translate(p.x, p.y);
-          ctx.rotate(p.rot);
-          ctx.fillRect(-p.r * 0.4, -p.r * 0.7, p.r * 0.8, p.r * 1.4);
-        } else {
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.r * 0.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
+        drawShape(ctx, p.shape, p, 1);
       }
       ctx.restore();
     }
 
-    if (elapsed < (win ? 7 : 5)) {
+    if (elapsed < (win ? 7.5 : 5.5)) {
       resRaf = requestAnimationFrame(tick);
     } else {
       resRaf = 0;
@@ -908,18 +1300,19 @@ export function playSkinSound(audio, kind, owner = 1, skinId = "basic") {
   if (!audio) return;
   try {
     const skin = skinById(skinId);
+    const style = skin.sound?.style || "basic";
     const t = audio.currentTime;
-    const tone = (freq, endFreq, dur, wave = "sine", vol = 0.085, delay = 0) => {
+    const tone = (freq, endFreq, dur, wave = "sine", vol = 0.08, delay = 0) => {
       const osc = audio.createOscillator();
       const gain = audio.createGain();
       osc.type = wave;
       osc.frequency.setValueAtTime(freq, t + delay);
       osc.frequency.exponentialRampToValueAtTime(
         Math.max(40, endFreq),
-        t + delay + dur * 0.8,
+        t + delay + dur * 0.82,
       );
       gain.gain.setValueAtTime(0.0001, t + delay);
-      gain.gain.linearRampToValueAtTime(vol, t + delay + 0.012);
+      gain.gain.linearRampToValueAtTime(vol, t + delay + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + delay + dur);
       osc.connect(gain).connect(audio.destination);
       osc.start(t + delay);
@@ -927,45 +1320,62 @@ export function playSkinSound(audio, kind, owner = 1, skinId = "basic") {
     };
 
     if (kind === "lose") {
-      if (skinId === "neon") {
+      if (style === "pixel") {
+        // Classic 8-bit descending Game Over arpeggio
+        tone(523, 520, 0.12, "square", 0.045, 0);
+        tone(466, 463, 0.12, "square", 0.045, 0.12);
+        tone(392, 390, 0.12, "square", 0.045, 0.24);
+        tone(311, 261, 0.34, "square", 0.045, 0.36);
+      } else if (style === "spooky") {
+        tone(620, 290, 0.38, "sine", 0.07, 0);
+        tone(460, 210, 0.42, "triangle", 0.05, 0.12);
+      } else if (style === "neon") {
         tone(520, 140, 0.24, "sawtooth", 0.05, 0);
         tone(340, 95, 0.3, "triangle", 0.055, 0.14);
-      } else if (skinId === "kawaii") {
-        tone(523, 466, 0.16, "sine", 0.07, 0);
-        tone(440, 349, 0.28, "sine", 0.07, 0.14);
-      } else if (skinId === "frost" || skinId === "arcane") {
-        tone(587, 440, 0.35, "sine", 0.06, 0);
-        tone(440, 329, 0.45, "sine", 0.05, 0.16);
+      } else if (style === "bubbly" || style === "bubble") {
+        tone(523, 466, 0.15, "sine", 0.07, 0);
+        tone(440, 330, 0.28, "sine", 0.07, 0.14);
       } else {
-        tone(420, 310, 0.22, "triangle", 0.055, 0);
-        tone(330, 220, 0.32, "sine", 0.055, 0.14);
+        tone(440, 330, 0.22, "triangle", 0.055, 0);
+        tone(330, 220, 0.32, "sine", 0.055, 0.15);
       }
       return;
     }
 
-    // Move placement sound tailored per skin
     const base = owner === 1 ? skin.sound.x : skin.sound.o;
-    if (skinId === "neon") {
+    if (style === "pixel") {
+      tone(base, base * 1.01, 0.06, "square", 0.045, 0);
+      tone(base * 1.5, base * 1.52, 0.09, "square", 0.04, 0.045);
+    } else if (style === "spooky") {
+      tone(base * 0.9, base * 1.35, 0.16, "sine", 0.07, 0);
+      tone(base * 1.3, base * 0.72, 0.18, "triangle", 0.045, 0.05);
+    } else if (style === "jingle") {
+      tone(base, base * 1.01, 0.16, "sine", 0.06, 0);
+      tone(base * 1.25, base * 1.26, 0.18, "sine", 0.05, 0.035);
+      tone(base * 1.5, base * 1.51, 0.2, "sine", 0.04, 0.07);
+    } else if (style === "bubble") {
+      tone(base * 0.65, base * 1.48, 0.13, "sine", 0.085, 0);
+    } else if (style === "bubbly") {
+      tone(base * 0.86, base * 1.28, 0.11, "sine", 0.08, 0);
+      tone(base * 1.26, base * 1.42, 0.1, "sine", 0.05, 0.045);
+    } else if (style === "neon") {
       tone(base * 1.15, base * 0.45, 0.13, "triangle", 0.075);
       tone(base * 1.8, base * 0.9, 0.08, "sine", 0.04, 0.02);
-    } else if (skinId === "arcane") {
+    } else if (style === "arcane") {
       tone(base, base * 1.25, 0.22, "sine", 0.065);
       tone(base * 1.5, base * 1.52, 0.24, "sine", 0.045, 0.03);
-    } else if (skinId === "frost") {
+    } else if (style === "frost") {
       tone(base, base * 1.02, 0.2, "sine", 0.06);
       tone(base * 2, base * 1.98, 0.16, "sine", 0.035, 0.015);
-    } else if (skinId === "flame") {
+    } else if (style === "flame") {
       tone(base, base * 0.4, 0.16, "sawtooth", 0.045);
       tone(base * 1.4, base * 0.55, 0.13, "triangle", 0.06);
-    } else if (skinId === "kawaii") {
-      tone(base * 0.85, base * 1.28, 0.12, "sine", 0.08);
-      tone(base * 1.25, base * 1.45, 0.11, "sine", 0.05, 0.05);
-    } else if (skinId === "tet") {
+    } else if (style === "tet") {
       tone(base, base * 0.96, 0.16, "triangle", 0.075);
       tone(base * 1.5, base * 1.48, 0.18, "sine", 0.045, 0.03);
-    } else if (skinId === "sakura") {
-      tone(base, base * 0.92, 0.18, "triangle", 0.065);
-      tone(base * 1.25, base * 1.2, 0.15, "sine", 0.035, 0.02);
+    } else if (style === "koto") {
+      tone(base, base * 0.94, 0.2, "triangle", 0.065);
+      tone(base * 1.25, base * 1.2, 0.16, "sine", 0.035, 0.02);
     } else {
       tone(base, base * 0.5, 0.14, "sine", 0.095);
     }

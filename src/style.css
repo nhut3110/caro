@@ -23,6 +23,12 @@
 [hidden] {
   display: none !important;
 }
+html,
+body {
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
 body {
   margin: 0;
   min-height: 100vh;
@@ -777,17 +783,58 @@ input::placeholder {
   font-size: 13px;
 }
 dialog[open] {
-  animation: rise 0.25s ease-out;
+  animation: rise 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+dialog.closing {
+  animation: fall 0.15s ease-in forwards;
+}
+dialog::backdrop {
+  transition: opacity 0.2s ease;
+}
+dialog.closing::backdrop {
+  opacity: 0;
 }
 @keyframes rise {
   from {
     opacity: 0;
-    transform: translateY(12px) scale(0.96);
+    transform: translateY(16px) scale(0.95);
   }
   to {
     opacity: 1;
     transform: none;
   }
+}
+@keyframes fall {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+}
+.view-enter {
+  animation: view-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+body.immersive header {
+  display: none;
+}
+body.immersive main:has(#menu:not([hidden])) {
+  min-height: 100dvh;
+}
+body.immersive .players {
+  display: none;
 }
 dialog:has(.finish, .exit-panel) {
   text-align: center;
@@ -889,7 +936,7 @@ dialog:has(.finish, .exit-panel) .small {
   gap: 7px;
   min-height: 32px;
 }
-#popup button svg {
+#popup button > svg {
   width: 19px;
   height: 19px;
   stroke-width: 2.5;
@@ -1275,7 +1322,7 @@ dialog:has(.finish, .exit-panel) .small {
   width: 100%;
   height: 100%;
   pointer-events: none;
-  z-index: 0;
+  z-index: 1;
 }
 #game-fx {
   position: fixed;
@@ -1288,7 +1335,7 @@ dialog:has(.finish, .exit-panel) .small {
 header,
 main {
   position: relative;
-  z-index: 1;
+  z-index: 2;
 }
 .result-fx-canvas {
   position: absolute;
@@ -1323,49 +1370,66 @@ main {
   height: 100%;
   display: block;
   overflow: visible;
-  transform: scale(1.12);
+  transform: scale(1.06);
 }
-.mark.skin-neon.x svg {
-  filter: drop-shadow(0 0 5px #00d8ff99);
+/* Keep GPU-heavy drop-shadow ONLY on 2-icon showcases/player pills, NEVER on 200+ board cells */
+.skin-preview .mark.custom svg,
+.players .mark.custom svg,
+.equipped-pair .mark.custom svg {
+  filter: drop-shadow(0 2px 3px #0f172a26);
 }
-.mark.skin-neon.o svg {
-  filter: drop-shadow(0 0 5px #f43f9c99);
+#board .last.fresh .mark.skin-neon,
+#board .last.fresh .mark.skin-space,
+#board .last.fresh .mark.skin-animeclash {
+  animation: neon-snap 0.26s cubic-bezier(0.2, 0.9, 0.25, 1.25);
 }
-.mark.skin-arcane.x svg {
-  filter: drop-shadow(0 0 4px #f5b82e88);
+#board .last.fresh .mark.skin-arcane,
+#board .last.fresh .mark.skin-sunmoon,
+#board .last.fresh .mark.skin-midautumn {
+  animation: arcane-bloom 0.32s cubic-bezier(0.2, 0.85, 0.3, 1.15);
 }
-.mark.skin-arcane.o svg {
-  filter: drop-shadow(0 0 4px #a855f799);
-}
-.mark.skin-flame svg {
-  filter: drop-shadow(0 0 4px #f9731688);
-}
-.mark.skin-frost svg {
-  filter: drop-shadow(0 0 4px #38bdf877);
-}
-.mark.skin-tet svg {
-  filter: drop-shadow(0 1px 2px #991b1b44);
-}
-#board .last.fresh .mark.skin-neon {
-  animation: neon-snap 0.28s cubic-bezier(0.2, 0.9, 0.25, 1.25);
-}
-#board .last.fresh .mark.skin-arcane {
-  animation: arcane-bloom 0.34s cubic-bezier(0.2, 0.85, 0.3, 1.15);
-}
-#board .last.fresh .mark.skin-sakura {
-  animation: sakura-spin 0.36s cubic-bezier(0.2, 0.85, 0.3, 1.15);
+#board .last.fresh .mark.skin-sakura,
+#board .last.fresh .mark.skin-tet,
+#board .last.fresh .mark.skin-foxowl {
+  animation: sakura-spin 0.34s cubic-bezier(0.2, 0.85, 0.3, 1.15);
 }
 #board .last.fresh .mark.skin-frost {
-  animation: frost-crystallize 0.28s ease-out;
+  animation: frost-crystallize 0.26s ease-out;
 }
-#board .last.fresh .mark.skin-flame {
-  animation: flame-burst 0.32s cubic-bezier(0.15, 0.9, 0.25, 1.2);
+#board .last.fresh .mark.skin-dragonice,
+#board .last.fresh .mark.skin-knightmage {
+  animation: flame-burst 0.3s cubic-bezier(0.15, 0.9, 0.25, 1.2);
 }
-#board .last.fresh .mark.skin-kawaii {
-  animation: kawaii-bounce 0.38s cubic-bezier(0.25, 1.4, 0.45, 1);
+#board .last.fresh .mark.skin-noel,
+#board .last.fresh .mark.skin-catdog,
+#board .last.fresh .mark.skin-panda,
+#board .last.fresh .mark.skin-frogduck,
+#board .last.fresh .mark.skin-food,
+#board .last.fresh .mark.skin-boba,
+#board .last.fresh .mark.skin-ocean,
+#board .last.fresh .mark.skin-angeldevil,
+#board .last.fresh .mark.skin-phoebedoro,
+#board .last.fresh .mark.skin-gugugaga,
+#board .last.fresh .mark.skin-pepedoge,
+#board .last.fresh .mark.skin-loopycapoo,
+#board .last.fresh .mark.skin-discordblob {
+  animation: kawaii-bounce 0.36s cubic-bezier(0.25, 1.4, 0.45, 1);
 }
-#board .last.fresh .mark.skin-tet {
-  animation: tet-pop 0.32s cubic-bezier(0.2, 1.25, 0.4, 1);
+#board .last.fresh .mark.skin-halloween {
+  animation: spooky-rise 0.38s cubic-bezier(0.2, 1.1, 0.3, 1);
+}
+#board .last.fresh .mark.skin-pixel {
+  animation: pixel-pop 0.24s steps(4);
+}
+@keyframes spooky-rise {
+  0% { scale: 0.4; translate: 0 10px; rotate: -14deg; opacity: 0.2; }
+  55% { scale: 1.16; translate: 0 -4px; rotate: 7deg; opacity: 1; }
+  100% { scale: 1; translate: 0 0; rotate: 0deg; }
+}
+@keyframes pixel-pop {
+  0% { scale: 0.4; }
+  50% { scale: 1.2; }
+  100% { scale: 1; }
 }
 @keyframes neon-snap {
   0% { scale: 0.35; filter: brightness(2.2); }
@@ -1405,42 +1469,111 @@ main {
 }
 
 /* ---------- Result Dialog Custom Win & Lose Skin Effects ---------- */
-dialog:has(.finish.skin-neon) {
+dialog:has(.finish.skin-neon),
+dialog:has(.finish.skin-space),
+dialog:has(.finish.skin-pixel) {
   background: linear-gradient(165deg, #0b1228, #171238 62%, #0e172a);
   border-color: #38bdf866;
   color: #f0f9ff;
   box-shadow: 0 6px 0 #075985, 0 26px 80px #00d8ff35;
 }
-dialog:has(.finish.skin-neon) .summary {
+dialog:has(.finish.skin-neon) .summary,
+dialog:has(.finish.skin-space) .summary,
+dialog:has(.finish.skin-pixel) .summary {
   color: #bae6fd;
 }
-dialog:has(.finish.skin-neon) #return {
+dialog:has(.finish.skin-neon) #return,
+dialog:has(.finish.skin-space) #return,
+dialog:has(.finish.skin-pixel) #return {
   background: #1e293b;
   color: #7dd3fc;
   box-shadow: 0 3px #0f172a;
 }
-dialog:has(.finish.skin-neon) #review {
+dialog:has(.finish.skin-neon) #review,
+dialog:has(.finish.skin-space) #review,
+dialog:has(.finish.skin-pixel) #review {
   color: #93c5fd;
 }
-dialog:has(.finish.skin-neon) .small {
-  background: #1e293b;
-  border-color: #334155;
-  color: #e2e8f0;
-}
-dialog:has(.finish.skin-arcane) {
+dialog:has(.finish.skin-arcane),
+dialog:has(.finish.skin-halloween),
+dialog:has(.finish.skin-sunmoon),
+dialog:has(.finish.skin-midautumn),
+dialog:has(.finish.skin-angeldevil) {
   background: linear-gradient(165deg, #1b113a, #2d1b5a 58%, #1a1033);
   border-color: #c084fc66;
   color: #faf5ff;
   box-shadow: 0 6px 0 #581c87, 0 26px 80px #a855f738;
 }
+dialog:has(.finish.skin-halloween) {
+  background: linear-gradient(165deg, #1e1033, #2f1442 54%, #261210);
+  border-color: #f9731688;
+  box-shadow: 0 6px 0 #7c2d12, 0 26px 80px #f9731635;
+}
 dialog:has(.finish.skin-arcane) .summary,
-dialog:has(.finish.skin-arcane) #review {
+dialog:has(.finish.skin-arcane) #review,
+dialog:has(.finish.skin-halloween) .summary,
+dialog:has(.finish.skin-halloween) #review,
+dialog:has(.finish.skin-sunmoon) .summary,
+dialog:has(.finish.skin-sunmoon) #review,
+dialog:has(.finish.skin-midautumn) .summary,
+dialog:has(.finish.skin-midautumn) #review,
+dialog:has(.finish.skin-angeldevil) .summary,
+dialog:has(.finish.skin-angeldevil) #review {
   color: #e9d5ff;
 }
-dialog:has(.finish.skin-arcane) #return {
+dialog:has(.finish.skin-arcane) #return,
+dialog:has(.finish.skin-halloween) #return,
+dialog:has(.finish.skin-sunmoon) #return,
+dialog:has(.finish.skin-midautumn) #return,
+dialog:has(.finish.skin-angeldevil) #return {
   background: #3b236b;
   color: #f5d0fe;
   box-shadow: 0 3px #231147;
+}
+dialog:has(.finish.skin-noel) {
+  background: linear-gradient(165deg, #e0f7ff, #ffffff 56%, #ecfdf5);
+  border-color: #93dafc;
+  box-shadow: 0 6px 0 #0d9488, 0 26px 80px #0d948828;
+}
+dialog:has(.finish.skin-dragonice) {
+  background: linear-gradient(165deg, #fff0d4, #fff9f0 56%, #e0f4ff);
+  border-color: #fdba74;
+  box-shadow: 0 6px 0 #ea580c, 0 26px 80px #ea580c2c;
+}
+dialog:has(.finish.skin-catdog),
+dialog:has(.finish.skin-panda),
+dialog:has(.finish.skin-food),
+dialog:has(.finish.skin-boba) {
+  background: linear-gradient(165deg, #ffe7f7, #ffffff 55%, #fff5e6);
+  border-color: #f9a8d4;
+  box-shadow: 0 6px 0 #f472b6, 0 26px 80px #f472b62a;
+}
+dialog:has(.finish.skin-frogduck),
+dialog:has(.finish.skin-ocean) {
+  background: linear-gradient(165deg, #dcfce7, #ffffff 55%, #e0f2fe);
+  border-color: #86efac;
+  box-shadow: 0 6px 0 #22c55e, 0 26px 80px #0ea5e926;
+}
+dialog:has(.finish.is-lose.lose-spooky) h2 {
+  text-shadow: 0 0 14px #f97316aa;
+  animation: spooky-shake 0.55s ease-in-out 2;
+}
+@keyframes spooky-shake {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-2.5deg); }
+  75% { transform: rotate(2.5deg); }
+}
+dialog:has(.finish.skin-neon) .result-badge,
+dialog:has(.finish.skin-space) .result-badge,
+dialog:has(.finish.skin-pixel) .result-badge,
+dialog:has(.finish.skin-arcane) .result-badge,
+dialog:has(.finish.skin-halloween) .result-badge,
+dialog:has(.finish.skin-sunmoon) .result-badge,
+dialog:has(.finish.skin-midautumn) .result-badge,
+dialog:has(.finish.skin-angeldevil) .result-badge {
+  background: #ffffff1a;
+  border-color: #ffffff28;
+  color: #fde68a;
 }
 html[data-theme] dialog .small {
   background: #ffffff;
@@ -1526,391 +1659,6 @@ dialog:has(.finish.skin-arcane) .result-badge {
   100% { transform: translate(0); }
 }
 
-/* ---------- Board Themes (Festival, Seasons, Weather, Magic) ---------- */
-html[data-theme="tet"] {
-  --ink: #5a131a;
-  --muted: #8a3a35;
-}
-html[data-theme="tet"] body {
-  background:
-    radial-gradient(ellipse at 50% 25%, #ffd87555, transparent 62%),
-    linear-gradient(160deg, #991b1b, #b91c1c 42%, #7f1d1d);
-}
-html[data-theme="tet"] header,
-html[data-theme="tet"] #brand,
-html[data-theme="tet"] .match-top h2,
-html[data-theme="tet"] #status,
-html[data-theme="tet"] h1 {
-  color: #fff6d6;
-}
-html[data-theme="tet"] h1 {
-  text-shadow: 0 4px #7f1d1d, 0 7px #450a0a;
-}
-html[data-theme="tet"] .small {
-  background: #fff8eb;
-  border-color: #f0c36d;
-  box-shadow: 0 3px 0 #b45309;
-  color: #7c1d1d;
-}
-html[data-theme="tet"] .players > div {
-  background: #fff8ebee;
-  color: #5a131a;
-}
-html[data-theme="tet"] .players b {
-  color: #fde68a;
-}
-html[data-theme="tet"] #frame {
-  background: linear-gradient(145deg, #facc15, #d97706);
-  border-color: #fef08a;
-  box-shadow: 0 5px #78350f, 0 14px 36px #450a0a66;
-}
-html[data-theme="tet"] #board {
-  border-color: #dfb468;
-  background: #dfb468;
-}
-html[data-theme="tet"] #board button.cell {
-  background: #fff9ee;
-  border-right-color: #e8c78a;
-  border-bottom-color: #e8c78a;
-}
-html[data-theme="tet"] #board .guide {
-  background: #fff1cc;
-}
-html[data-theme="tet"] #board .anchor::after {
-  background: #d99b38;
-}
-html[data-theme="tet"] #board .last {
-  background: #ffe999;
-  box-shadow: inset 0 0 0 2px #d97706;
-}
-html[data-theme="tet"] #board .won {
-  background: #fde047 !important;
-}
-
-html[data-theme="noel"] {
-  --ink: #0f352b;
-  --muted: #3b695d;
-}
-html[data-theme="noel"] body {
-  background:
-    radial-gradient(ellipse at 50% 25%, #2dd4bf28, transparent 60%),
-    linear-gradient(160deg, #0d3329, #154d3e 48%, #0a2520);
-}
-html[data-theme="noel"] #brand,
-html[data-theme="noel"] .match-top h2,
-html[data-theme="noel"] #status,
-html[data-theme="noel"] h1 {
-  color: #f0fdf9;
-}
-html[data-theme="noel"] h1 {
-  text-shadow: 0 4px #0b2d24, 0 7px #051813;
-}
-html[data-theme="noel"] .small {
-  background: #f5fcff;
-  border-color: #b7e2eb;
-  box-shadow: 0 3px 0 #0a2720;
-  color: #114034;
-}
-html[data-theme="noel"] .players > div {
-  background: #f5fcffee;
-}
-html[data-theme="noel"] .players b {
-  color: #fde68a;
-}
-html[data-theme="noel"] #frame {
-  background: linear-gradient(155deg, #f8fdff, #dff3fa);
-  border-color: #9ed7e6;
-  box-shadow: 0 5px #0a2821, 0 14px 36px #04151166;
-}
-html[data-theme="noel"] #board {
-  border-color: #b9dceb;
-  background: #b9dceb;
-}
-html[data-theme="noel"] #board button.cell {
-  background: #f7fcff;
-  border-right-color: #c5e2ef;
-  border-bottom-color: #c5e2ef;
-}
-html[data-theme="noel"] #board .guide {
-  background: #e5f6fd;
-}
-html[data-theme="noel"] #board .anchor::after {
-  background: #dc262688;
-}
-
-html[data-theme="sakura"] {
-  --ink: #4a1d34;
-  --muted: #8a4f6b;
-}
-html[data-theme="sakura"] body {
-  background:
-    radial-gradient(ellipse at 50% 35%, #ffffffea, transparent 66%),
-    linear-gradient(158deg, #ffdbe9, #fff5f9 48%, #ffe5f1);
-}
-html[data-theme="sakura"] h1 {
-  text-shadow: 0 4px white, 0 7px #f3bdd4;
-}
-html[data-theme="sakura"] .small {
-  border-color: #f2c8d9;
-  box-shadow: 0 3px 0 #eab5cb;
-}
-html[data-theme="sakura"] #frame {
-  background: #fff9fb;
-  border-color: #f3c4d7;
-  box-shadow: 0 5px #e6adc4, 0 12px 36px #a832641a;
-}
-html[data-theme="sakura"] #board {
-  border-color: #f0c2d5;
-  background: #f0c2d5;
-}
-html[data-theme="sakura"] #board button.cell {
-  background: #fffafd;
-  border-right-color: #f3cbd9;
-  border-bottom-color: #f3cbd9;
-}
-html[data-theme="sakura"] #board .guide {
-  background: #fff0f6;
-}
-html[data-theme="sakura"] #board .anchor::after {
-  background: #ec7ba6;
-}
-
-html[data-theme="autumn"] {
-  --ink: #4a2511;
-  --muted: #8a5638;
-}
-html[data-theme="autumn"] body {
-  background:
-    radial-gradient(ellipse at 50% 35%, #fff8ebea, transparent 66%),
-    linear-gradient(158deg, #f9d8b3, #fff6ea 48%, #f5cfa6);
-}
-html[data-theme="autumn"] h1 {
-  text-shadow: 0 4px #fff8ee, 0 7px #e5b787;
-}
-html[data-theme="autumn"] .small {
-  background: #fffbf4;
-  border-color: #e8c7a3;
-  box-shadow: 0 3px 0 #d5aa7c;
-}
-html[data-theme="autumn"] #frame {
-  background: #92400e;
-  border-color: #b45309;
-  box-shadow: 0 5px #5c2708, 0 12px 36px #78350f33;
-}
-html[data-theme="autumn"] #board {
-  border-color: #dfb98e;
-  background: #dfb98e;
-}
-html[data-theme="autumn"] #board button.cell {
-  background: #fffaf0;
-  border-right-color: #e6c69e;
-  border-bottom-color: #e6c69e;
-}
-html[data-theme="autumn"] #board .guide {
-  background: #fef0d9;
-}
-html[data-theme="autumn"] #board .anchor::after {
-  background: #c26a2d;
-}
-
-html[data-theme="rain"] {
-  --ink: #e2f1ff;
-  --muted: #93b4d8;
-}
-html[data-theme="rain"] body {
-  background:
-    radial-gradient(ellipse at 50% 20%, #38bdf824, transparent 58%),
-    linear-gradient(162deg, #0b1627, #132540 50%, #0a1423);
-}
-html[data-theme="rain"] h1 {
-  text-shadow: 0 4px #0b182c, 0 7px #040a14;
-}
-html[data-theme="rain"] .small {
-  background: #1a304d;
-  border-color: #2f517a;
-  box-shadow: 0 3px 0 #091322;
-  color: #e0f2fe;
-}
-html[data-theme="rain"] .mode {
-  background: #172b47;
-  color: #f0f9ff;
-  border-color: #2e527e;
-  box-shadow: 0 5px 0 #091322, 0 14px 26px #00000040;
-}
-html[data-theme="rain"] .players > div {
-  background: #172c48ee;
-  color: #e0f2fe;
-}
-html[data-theme="rain"] #p1.active {
-  background: #173c66;
-  border-color: #38bdf8;
-}
-html[data-theme="rain"] #p2.active {
-  background: #421f35;
-  border-color: #fb7185;
-}
-html[data-theme="rain"] #frame {
-  background: #13253e;
-  border-color: #2c4c74;
-  box-shadow: 0 5px #07101d, 0 14px 40px #00000055;
-}
-html[data-theme="rain"] #board {
-  border-color: #2a4970;
-  background: #2a4970;
-}
-html[data-theme="rain"] #board button.cell {
-  background: #162a45;
-  border-right-color: #264366;
-  border-bottom-color: #264366;
-}
-html[data-theme="rain"] #board .guide {
-  background: #1e385b;
-}
-html[data-theme="rain"] #board .pending {
-  background: #1e426e;
-}
-html[data-theme="rain"] #board .last,
-html[data-theme="rain"] #board .last:has(.o) {
-  background: #2a425e;
-  box-shadow: inset 0 0 0 2px #38bdf8;
-}
-html[data-theme="rain"] #board .won {
-  background: #1d4ed8 !important;
-}
-html[data-theme="rain"] #board .anchor::after {
-  background: #38bdf877;
-}
-html[data-theme="rain"] #locate {
-  color: #bae6fd;
-}
-html[data-theme="rain"] #confirm-toggle.on {
-  background: #1b4372;
-  border-color: #38bdf8;
-  color: #7dd3fc;
-}
-
-html[data-theme="sunset"] {
-  --ink: #471c28;
-  --muted: #8a4c57;
-}
-html[data-theme="sunset"] body {
-  background:
-    radial-gradient(ellipse at 50% 25%, #fff0c288, transparent 58%),
-    linear-gradient(160deg, #ffbfa0, #ffe6cf 45%, #ffd2d7);
-}
-html[data-theme="sunset"] h1 {
-  text-shadow: 0 4px #fff7ee, 0 7px #e8a79c;
-}
-html[data-theme="sunset"] .small {
-  background: #fffaf5;
-  border-color: #f3cbb5;
-  box-shadow: 0 3px 0 #e0a993;
-}
-html[data-theme="sunset"] #frame {
-  background: #fff9f2;
-  border-color: #f3c4ab;
-  box-shadow: 0 5px #df9d83, 0 12px 36px #c2410c20;
-}
-html[data-theme="sunset"] #board {
-  border-color: #efd0b9;
-  background: #efd0b9;
-}
-html[data-theme="sunset"] #board button.cell {
-  background: #fffcf8;
-  border-right-color: #f2d5bf;
-  border-bottom-color: #f2d5bf;
-}
-html[data-theme="sunset"] #board .guide {
-  background: #fff1e4;
-}
-html[data-theme="sunset"] #board .anchor::after {
-  background: #f9731688;
-}
-
-html[data-theme="arcane"] {
-  --ink: #f3e8ff;
-  --muted: #bda4e8;
-}
-html[data-theme="arcane"] body {
-  background:
-    radial-gradient(ellipse at 50% 20%, #a855f730, transparent 58%),
-    linear-gradient(160deg, #120b29, #1e1342 48%, #0e0821);
-}
-html[data-theme="arcane"] h1 {
-  text-shadow: 0 4px #160d32, 0 7px #070312;
-}
-html[data-theme="arcane"] .small {
-  background: #24184d;
-  border-color: #4f398f;
-  box-shadow: 0 3px 0 #0d0720;
-  color: #f3e8ff;
-}
-html[data-theme="arcane"] .mode {
-  background: #23164a;
-  color: #faf5ff;
-  border-color: #543b99;
-  box-shadow: 0 5px 0 #0d0720, 0 14px 26px #00000044;
-}
-html[data-theme="arcane"] .players > div {
-  background: #23164aee;
-  color: #f3e8ff;
-}
-html[data-theme="arcane"] #p1.active {
-  background: #26296b;
-  border-color: #818cf8;
-}
-html[data-theme="arcane"] #p2.active {
-  background: #461b5e;
-  border-color: #e879f9;
-}
-html[data-theme="arcane"] #frame {
-  background: linear-gradient(150deg, #2b1d5c, #1c123f);
-  border-color: #6d4ec4;
-  box-shadow: 0 5px #0b061a, 0 14px 44px #7e22ce44;
-}
-html[data-theme="arcane"] #board {
-  border-color: #4a3782;
-  background: #4a3782;
-}
-html[data-theme="arcane"] #board button.cell {
-  background: #1b133a;
-  border-right-color: #3a2b69;
-  border-bottom-color: #3a2b69;
-}
-html[data-theme="arcane"] #board .guide {
-  background: #281d52;
-}
-html[data-theme="arcane"] #board .pending {
-  background: #33226b;
-}
-html[data-theme="arcane"] #board .last,
-html[data-theme="arcane"] #board .last:has(.o) {
-  background: #36256e;
-  box-shadow: inset 0 0 0 2px #facc15;
-}
-html[data-theme="arcane"] #board .won {
-  background: #7e22ce !important;
-}
-html[data-theme="arcane"] #board .anchor::after {
-  background: #facc1599;
-}
-html[data-theme="arcane"] #locate {
-  color: #e9d5ff;
-}
-html[data-theme="arcane"] #confirm-toggle.on {
-  background: #3b2475;
-  border-color: #c084fc;
-  color: #e9d5ff;
-}
-@media (hover: hover) {
-  html[data-theme="rain"] #board button[aria-disabled="false"]:hover {
-    background: #1f395c;
-  }
-  html[data-theme="arcane"] #board button[aria-disabled="false"]:hover {
-    background: #271c52;
-  }
-}
-
 /* ---------- Theme & Skin Studio Modal ---------- */
 dialog:has(.studio) {
   width: min(94vw, 520px);
@@ -1949,11 +1697,76 @@ dialog:has(.studio) #popup h2 {
   width: 17px;
   height: 17px;
 }
+.studio-equipped {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.equipped-pair {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: #f3f8fe;
+  border: 1px solid #e0edf9;
+  font-size: 12.5px;
+  color: #5b7496;
+}
+.equipped-pair b {
+  font: 800 13px var(--label);
+  color: #7d96b6;
+}
+.equipped-pair .mark {
+  width: 24px;
+  height: 24px;
+}
+.equipped-pair .mark.custom {
+  width: 28px;
+  height: 28px;
+}
 .studio-target {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
-  margin-bottom: 12px;
+}
+.cat-bar {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  margin-bottom: 10px;
+  scrollbar-width: none;
+}
+.cat-bar::-webkit-scrollbar {
+  display: none;
+}
+.cat-chip {
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 800;
+  background: #f1f6fc;
+  color: #526e91;
+  border: 1.5px solid #dce8f5;
+  gap: 4px;
+}
+.cat-chip em {
+  font-style: normal;
+  opacity: 0.7;
+  font-size: 11px;
+}
+.cat-chip.active {
+  background: #2679f5;
+  border-color: #2679f5;
+  color: #ffffff;
+}
+.cat-chip.active em {
+  opacity: 0.9;
 }
 .studio-pill {
   height: 34px;
@@ -1971,20 +1784,23 @@ dialog:has(.studio) #popup h2 {
 }
 .studio-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 .studio-card {
   display: flex;
   flex-direction: column;
   align-items: stretch;
+  justify-content: flex-start;
   text-align: left;
-  padding: 10px;
-  border-radius: 18px;
+  padding: 9px;
+  border-radius: 17px;
   border: 2px solid #e2edf8;
-  background: #fafdff;
-  gap: 8px;
+  background: #ffffff;
+  gap: 7px;
   position: relative;
+  min-width: 0;
+  contain: layout style;
 }
 .studio-card.selected {
   border-color: #2679f5;
@@ -1992,13 +1808,14 @@ dialog:has(.studio) #popup h2 {
   box-shadow: 0 3px 0 #b8d8ff;
 }
 .theme-preview {
-  height: 62px;
+  height: 60px;
   border-radius: 12px;
   padding: 7px;
   display: grid;
   place-items: center;
   position: relative;
   overflow: hidden;
+  flex-shrink: 0;
 }
 .theme-mini-board {
   width: 78%;
@@ -2022,41 +1839,57 @@ dialog:has(.studio) #popup h2 {
   height: 7px;
   border-radius: 50%;
 }
+/* 100% Unified neutral studio pad — zero patchy white/black checkerboard! */
 .skin-preview {
-  height: 52px;
+  height: 64px;
   border-radius: 12px;
-  background: #f1f7fe;
+  background: linear-gradient(155deg, #edf4fc, #e1ecf8);
+  border: 1px solid #d5e4f4;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-}
-.skin-preview.dark-bg {
-  background: linear-gradient(145deg, #121735, #1f1747);
+  gap: 16px;
+  flex-shrink: 0;
 }
 .skin-preview .mark {
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
 }
 .skin-preview .mark.custom {
   width: 44px;
   height: 44px;
+  flex-shrink: 0;
+}
+#popup .skin-preview .mark.custom svg {
+  width: 100%;
+  height: 100%;
+  stroke-width: initial;
+  transform: none;
 }
 .studio-meta {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 .studio-meta strong {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 800;
   color: #182e55;
   line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .studio-meta span {
   font-size: 11.5px;
   font-weight: 600;
   color: #657f9f;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .studio-badge {
   position: absolute;
@@ -2072,11 +1905,14 @@ dialog:has(.studio) #popup h2 {
   box-shadow: 0 1px 4px #0000001c;
 }
 .studio-demo {
+  position: sticky;
+  bottom: -20px;
   display: flex;
   gap: 8px;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid #e4eef8;
+  margin: 12px -4px -4px;
+  padding: 10px 4px 6px;
+  background: linear-gradient(to bottom, #ffffff00, #ffffff 28%);
+  z-index: 3;
 }
 .studio-demo button {
   flex: 1;

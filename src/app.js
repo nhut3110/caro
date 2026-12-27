@@ -1,4 +1,5 @@
 import "./style.css";
+import "./themes.css";
 import {
   createIcons,
   BookOpen,
@@ -27,6 +28,8 @@ import {
   Grid2x2,
   Trophy,
   CloudRain,
+  Maximize2,
+  Minimize2,
 } from "lucide";
 import {
   setupBoard,
@@ -40,12 +43,14 @@ import {
 import {
   THEMES,
   SKINS,
+  SKIN_CATS,
   themeById,
   skinById,
   markHTML,
   mountSkinDefs,
 } from "./cosmetics.js";
 import { setAmbient, burstAt, playSkinSound, stopResultFX } from "./fx.js";
+import { applyThemeDecor } from "./theme-decor.js";
 import {
   prepareMusic,
   stopMusic,
@@ -86,6 +91,8 @@ const icons = () =>
       Grid2x2,
       Trophy,
       CloudRain,
+      Maximize2,
+      Minimize2,
     },
   });
 const dialog = document.querySelector("dialog");
@@ -112,6 +119,7 @@ let audio,
   botWorker = null,
   botReqId = 0,
   studioTab = "themes",
+  skinCat = "all",
   skinTarget = "both",
   confirmMode =
     store.get("confirm") !== null
@@ -136,7 +144,84 @@ function applyTheme(id) {
   store.set("theme", t.id);
   if (t.id === "classic") document.documentElement.removeAttribute("data-theme");
   else document.documentElement.dataset.theme = t.id;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta && t.metaColor) meta.setAttribute("content", t.metaColor);
+  applyThemeDecor(t.id);
   setAmbient(t.ambient);
+}
+function isFullscreenActive() {
+  return !!(
+    document.fullscreenElement ||
+    document.webkitFullscreenElement ||
+    document.body.classList.contains("immersive")
+  );
+}
+function fullscreenUI() {
+  const active = isFullscreenActive();
+  const icon = active ? "minimize-2" : "maximize-2";
+  const label = active ? "Thoát toàn màn hình" : "Toàn màn hình";
+  for (const id of ["fullscreen", "match-fullscreen"]) {
+    const btn = $(id);
+    if (!btn) continue;
+    btn.innerHTML = `<i data-lucide="${icon}"></i>`;
+    btn.ariaLabel = label;
+    btn.title = label;
+    btn.classList.toggle("on", active);
+  }
+  icons();
+}
+async function toggleFullscreen() {
+  const docEl = document.documentElement;
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  if (fsEl) {
+    try {
+      await (document.exitFullscreen?.() || document.webkitExitFullscreen?.());
+    } catch {}
+    document.body.classList.remove("immersive");
+    fullscreenUI();
+    return;
+  }
+  if (document.body.classList.contains("immersive")) {
+    document.body.classList.remove("immersive");
+    fullscreenUI();
+    return;
+  }
+  const req = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+  if (req) {
+    try {
+      await req.call(docEl, { navigationUI: "hide" });
+      fullscreenUI();
+      return;
+    } catch {}
+  }
+  // iOS Safari fallback: immersive full-viewport mode
+  document.body.classList.add("immersive");
+  fullscreenUI();
+  toast("Chế độ tập trung · Thêm ra Màn hình chính để full 100%");
+}
+document.addEventListener("fullscreenchange", fullscreenUI);
+document.addEventListener("webkitfullscreenchange", fullscreenUI);
+$("fullscreen").onclick = $("match-fullscreen").onclick = toggleFullscreen;
+fullscreenUI();
+
+function revealView(el) {
+  el.classList.remove("view-enter");
+  void el.offsetWidth;
+  el.classList.add("view-enter");
+}
+let closeTimer;
+function closeDialog() {
+  if (!dialog.open || dialog.classList.contains("closing")) return;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    dialog.close();
+    return;
+  }
+  dialog.classList.add("closing");
+  clearTimeout(closeTimer);
+  closeTimer = setTimeout(() => {
+    dialog.classList.remove("closing");
+    if (dialog.open) dialog.close();
+  }, 150);
 }
 function applySkins(xId, oId) {
   skinX = skinById(xId).id;
@@ -213,6 +298,8 @@ $("sound").onclick = () => {
   beep();
 };
 function popup(title, body) {
+  clearTimeout(closeTimer);
+  dialog.classList.remove("closing");
   $("popup").innerHTML =
     "<h2>" + title + "</h2>" + body + '<p role="alert" id="error"></p>';
   if (!dialog.open) dialog.showModal();
@@ -240,7 +327,7 @@ dialog.onclick = (e) => {
       e.clientY < b.top ||
       e.clientY > b.bottom
     )
-      dialog.close();
+      closeDialog();
   }
 };
 dialog.onclose = () => {
@@ -251,7 +338,14 @@ dialog.oncancel = (e) => {
   if (loading) e.preventDefault();
 };
 dialog.onsubmit = (e) => {
-  if (loading) e.preventDefault();
+  if (loading) {
+    e.preventDefault();
+    return;
+  }
+  if (e.target?.getAttribute("method") === "dialog") {
+    e.preventDefault();
+    closeDialog();
+  }
 };
 setupBoard(move, {
   shouldConfirm: () => confirmMode,
@@ -291,23 +385,39 @@ function openStudio(tab = studioTab) {
           ).join("")}
         </div>
       </div>
-      <div class="studio-meta"><strong>${t.name}</strong><span>${t.ambient ? "Có hiệu ứng nền sống động" : "Sạch sẽ · Cổ điển"}</span></div>
+      <div class="studio-meta"><strong>${t.name}</strong><span>${t.tag}</span></div>
     </button>`;
   }).join("");
 
   const activeSkinForTarget =
-    skinTarget === "x" ? skinX : skinTarget === "o" ? skinO : skinX === skinO ? skinX : "";
-  const skinCards = SKINS.map((s) => {
-    const selected = s.id === activeSkinForTarget ? " selected" : "";
-    const darkBg = s.id === "neon" || s.id === "arcane" ? " dark-bg" : "";
-    return `<button type="button" class="studio-card${selected}" data-skin-pick="${s.id}">
-      <div class="skin-preview${darkBg}">
+    skinTarget === "x"
+      ? skinX
+      : skinTarget === "o"
+        ? skinO
+        : skinX === skinO
+          ? skinX
+          : "";
+  const catPills = SKIN_CATS.map((c) => {
+    const cnt =
+      c.id === "all"
+        ? SKINS.length
+        : SKINS.filter((s) => s.cat === c.id).length;
+    return `<button type="button" class="cat-chip${skinCat === c.id ? " active" : ""}" data-skin-cat="${c.id}">${c.label} <em>${cnt}</em></button>`;
+  }).join("");
+  const visibleSkins =
+    skinCat === "all" ? SKINS : SKINS.filter((s) => s.cat === skinCat);
+  const skinCards = visibleSkins
+    .map((s) => {
+      const selected = s.id === activeSkinForTarget ? " selected" : "";
+      return `<button type="button" class="studio-card${selected}" data-skin-pick="${s.id}">
+      <div class="skin-preview">
         ${markHTML(1, s.id, false)}
         ${markHTML(2, s.id, false)}
       </div>
-      <div class="studio-meta"><strong>${s.name}</strong><span>${s.tag}</span></div>
+      <div class="studio-meta"><strong>${s.name}</strong><span>${s.pair}</span></div>
     </button>`;
-  }).join("");
+    })
+    .join("");
 
   const previewSkin = skinTarget === "o" ? skinO : skinX;
   popup(
@@ -315,16 +425,23 @@ function openStudio(tab = studioTab) {
     `<div class="studio">
       <div class="studio-tabs">
         <button type="button" class="studio-tab${tab === "themes" ? " active" : ""}" id="tab-themes"><i data-lucide="grid-2x2"></i>Bàn cờ</button>
-        <button type="button" class="studio-tab${tab === "skins" ? " active" : ""}" id="tab-skins"><i data-lucide="sparkles"></i>Quân X · O</button>
+        <button type="button" class="studio-tab${tab === "skins" ? " active" : ""}" id="tab-skins"><i data-lucide="sparkles"></i>Quân X · O (${SKINS.length})</button>
       </div>
       ${
         tab === "themes"
           ? `<div class="studio-grid">${themeCards}</div>`
-          : `<div class="studio-target">
-              <button type="button" class="studio-pill${skinTarget === "both" ? " active" : ""}" data-target="both">Đồng bộ X & O</button>
-              <button type="button" class="studio-pill${skinTarget === "x" ? " active" : ""}" data-target="x">Riêng X</button>
-              <button type="button" class="studio-pill${skinTarget === "o" ? " active" : ""}" data-target="o">Riêng O</button>
+          : `<div class="studio-equipped">
+              <div class="equipped-pair">
+                <span>Đang dùng</span>
+                ${markHTML(1, skinX, false)}<b>vs</b>${markHTML(2, skinO, false)}
+              </div>
+              <div class="studio-target">
+                <button type="button" class="studio-pill${skinTarget === "both" ? " active" : ""}" data-target="both">Cả cặp</button>
+                <button type="button" class="studio-pill${skinTarget === "x" ? " active" : ""}" data-target="x">Quân 1</button>
+                <button type="button" class="studio-pill${skinTarget === "o" ? " active" : ""}" data-target="o">Quân 2</button>
+              </div>
             </div>
+            <div class="cat-bar">${catPills}</div>
             <div class="studio-grid">${skinCards}</div>
             <div class="studio-demo">
               <button type="button" class="secondary" id="demo-win"><i data-lucide="trophy"></i>Thử Thắng</button>
@@ -344,6 +461,13 @@ function openStudio(tab = studioTab) {
     };
   });
 
+  dialog.querySelectorAll("[data-skin-cat]").forEach((btn) => {
+    btn.onclick = () => {
+      skinCat = btn.dataset.skinCat;
+      openStudio("skins");
+    };
+  });
+
   dialog.querySelectorAll("[data-target]").forEach((btn) => {
     btn.onclick = () => {
       skinTarget = btn.dataset.target;
@@ -359,9 +483,11 @@ function openStudio(tab = studioTab) {
       else applySkins(id, id);
       const r = btn.getBoundingClientRect();
       const side = skinTarget === "o" ? 2 : 1;
-      burstAt(r.left + r.width / 2, r.top + r.height * 0.4, side, id, 1.1);
+      burstAt(r.left + r.width / 2, r.top + r.height * 0.4, side, id, 1.15);
       beep(side === 1 ? 710 : 510, side, id);
+      const scrollTop = dialog.scrollTop;
       openStudio("skins");
+      dialog.scrollTop = scrollTop;
     };
   });
 
@@ -581,6 +707,7 @@ function start(g) {
   game = g;
   $("menu").hidden = true;
   $("match").hidden = false;
+  revealView($("match"));
   paint(true);
   if (g.room) {
     store.set("seat:" + g.room, g.token);
@@ -658,6 +785,7 @@ function home() {
   dialog.close();
   $("menu").hidden = false;
   $("match").hidden = true;
+  revealView($("menu"));
   history.replaceState(null, "", "/");
 }
 function back() {

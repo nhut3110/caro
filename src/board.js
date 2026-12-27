@@ -1,6 +1,6 @@
 import { N, coords, key } from "./game.js";
 import { markHTML } from "./cosmetics.js";
-import { burstAt, celebrateLine } from "./fx.js";
+import { burstAt, celebrateLine, setDragging } from "./fx.js";
 
 const ZOOM_STEPS = [28, 34, 40, 48, 56];
 const DEFAULT_ZOOM = 2; // ~40px cells on mobile
@@ -522,6 +522,7 @@ export function setupBoard(move, options = {}) {
       skip = true;
       drag = null;
       board.classList.remove("moving");
+      setDragging(false);
       pinch = { dist: pinchDist() };
     } else {
       skip = true;
@@ -566,6 +567,7 @@ export function setupBoard(move, options = {}) {
         board.setPointerCapture(e.pointerId);
       } catch {}
       board.classList.add("moving");
+      setDragging(true);
       return;
     }
 
@@ -602,6 +604,7 @@ export function setupBoard(move, options = {}) {
       }
       drag = null;
       board.classList.remove("moving");
+      setDragging(false);
       if (wasActive && e.type === "pointerup" && idleMs < 95) {
         startInertia(vx, vy);
       }

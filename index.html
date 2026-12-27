@@ -4,9 +4,16 @@
     <meta charset="utf-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
     <meta name="theme-color" content="#eff8ff" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <meta
       name="description"
       content="Chơi cờ Caro miễn phí trên bàn cờ mở rộng. Rủ bạn vào phòng online, đấu với máy hoặc chơi chung một thiết bị."
@@ -27,6 +34,14 @@
           title="Giao diện & Skin"
         >
           <i data-lucide="palette"></i><span>Giao diện</span>
+        </button>
+        <button
+          id="fullscreen"
+          class="small"
+          aria-label="Toàn màn hình"
+          title="Toàn màn hình"
+        >
+          <i data-lucide="maximize-2"></i>
         </button>
         <button id="sound" class="small"></button
         ><button id="how" class="small" aria-label="Luật chơi">
@@ -67,6 +82,14 @@
               title="Chủ đề & Skin"
             >
               <i data-lucide="palette"></i>
+            </button>
+            <button
+              class="small"
+              id="match-fullscreen"
+              aria-label="Toàn màn hình"
+              title="Toàn màn hình"
+            >
+              <i data-lucide="maximize-2"></i>
             </button>
             <button
               class="small"

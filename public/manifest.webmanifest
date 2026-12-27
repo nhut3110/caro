@@ -1,0 +1,19 @@
+{
+  "name": "Cờ Caro · Năm quân một hàng",
+  "short_name": "Cờ Caro",
+  "description": "Chơi cờ Caro miễn phí trên bàn cờ mở rộng với nhiều chủ đề, skin và đấu máy thông minh.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#eff8ff",
+  "theme_color": "#eff8ff",
+  "icons": [
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
