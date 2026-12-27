@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 278" fill="none">
+<defs>
+ <linearGradient id="blue" x2=".3" y2="1">
+  <stop stop-color="#77e4ff"/><stop offset=".32" stop-color="#42bcff"/><stop offset=".75" stop-color="#2686ff"/><stop offset="1" stop-color="#4273ff"/>
+ </linearGradient>
+ <linearGradient id="red" x2=".3" y2="1">
+  <stop stop-color="#ffb591"/><stop offset=".35" stop-color="#ff816a"/><stop offset=".8" stop-color="#ff5259"/><stop offset="1" stop-color="#fa4860"/>
+ </linearGradient>
+ <linearGradient id="indigo"><stop stop-color="#274fd6"/><stop offset=".34" stop-color="#2383fb"/><stop offset=".53" stop-color="#143ab6"/><stop offset="1" stop-color="#295ce9"/></linearGradient>
+ <linearGradient id="berry"><stop stop-color="#c32254"/><stop offset=".12" stop-color="#ea2147"/><stop offset=".43" stop-color="#ff694e"/><stop offset=".82" stop-color="#db1e4c"/><stop offset="1" stop-color="#af2457"/></linearGradient>
+ <linearGradient id="yellow" x2=".1" y2="1"><stop stop-color="#fff587"/><stop offset="1" stop-color="#ffb117"/></linearGradient>
+ <filter id="blur" x="-50%" y="-100%" width="200%" height="350%"><feGaussianBlur stdDeviation="6"/></filter>
+ <path id="cross" d="M-65 -68Q-45 -88 -25 -68L-2 -44Q0 -42 2 -44L26 -69Q45 -88 65 -68L71 -62Q89 -43 69 -23L47 -1Q45 1 47 3L70 26Q89 46 70 65L64 71Q45 89 26 70L2 46Q0 44 -2 46L-26 70Q-45 89 -65 70L-71 64Q-89 45 -69 25L-46 3Q-44 1 -46 -1L-70 -25Q-89 -44 -71 -62Z"/>
+ <path id="ring" fill-rule="evenodd" d="M0 -87C113 -87 113 87 0 87S-113 -87 0 -87M0 -34C-42 -34 -42 34 0 34S42 -34 0 -34"/>
+ <path id="spark" d="M-4 -17Q0 -30 4 -17Q7 -6 17 -4Q29 0 17 4Q7 7 4 17Q0 30 -4 17Q-7 7 -17 4Q-30 0 -17 -4Q-6 -7 -4 -17Z" fill="url(#yellow)" stroke="#efa32b" stroke-width="2"/>
+</defs>
+<g stroke-linecap="round" stroke-linejoin="round">
+<path d="M31 164Q58 216 96 170C141 107 42 109 85 158Q142 210 259 124T489 72Q552 67 582 32" stroke="#78b5e2" stroke-width="3" stroke-dasharray="6 10"/>
+<g transform="translate(572 36) rotate(16)" stroke="#327ce5" stroke-width="2.7">
+<path d="M-25 0 22 -23 10 18 -2 7 -10 14 -11 3Z" fill="white"/><path d="M-10 14 -6 4 22 -23 -11 3Z" fill="#84ccff"/><path d="M-6 4 10 18 22 -23Z" fill="#d4f1ff"/></g>
+<g opacity=".26" filter="url(#blur)" fill="#3477ac"><ellipse cx="222" cy="251" rx="77" ry="8"/><ellipse cx="416" cy="251" rx="72" ry="8"/></g>
+<g transform="translate(212 126) rotate(-13) scale(1.09)">
+ <use href="#cross" y="14" fill="url(#indigo)" stroke="#1c4cc2" stroke-width="5"/>
+ <use href="#cross" y="8" fill="url(#indigo)" stroke="url(#indigo)" stroke-width="4"/>
+ <use href="#cross" fill="url(#blue)" stroke="#2064df" stroke-width="5"/>
+ <use href="#cross" transform="scale(.96)" stroke="#c9faff" opacity=".38" stroke-width="3"/>
+ <path d="M-70 -44Q-68 -52 -56 -62Q-47 -70 -39 -66M26 -56L34 -64Q47 -75 61 -59" stroke="#fff" stroke-width="7" opacity=".76"/><path d="M-29 -56l3 3M-68 40l6 -8" stroke="white" stroke-width="6" opacity=".62"/>
+</g>
+<g transform="translate(414 138) rotate(12) scale(1.06)">
+ <use href="#ring" y="13" fill="url(#berry)" stroke="#bf264e" stroke-width="5"/>
+ <use href="#ring" y="6" fill="url(#berry)" stroke="url(#berry)" stroke-width="5"/>
+ <use href="#ring" fill="url(#red)" stroke="#e63652" stroke-width="5"/>
+ <use href="#ring" transform="scale(.958)" stroke="#ffddcd" opacity=".48" stroke-width="3"/>
+ <path d="M-72 -20Q-61 -62 -22 -71" stroke="white" opacity=".8" stroke-width="9"/>
+ <path d="M-6 -74H2" stroke="white" opacity=".76" stroke-width="8"/>
+ <path d="M35 -67 Q52 -59 59 -49" stroke="#ffe5c4" opacity=".62" stroke-width="4"/>
+</g>
+<use href="#spark" transform="translate(322 47) rotate(10) scale(1.18)"/>
+<use href="#spark" transform="translate(105 203) rotate(-12) scale(.7)"/>
+<use href="#spark" transform="translate(541 135) rotate(12) scale(.88)"/>
+<use href="#spark" transform="translate(306 215) rotate(-12) scale(.48)"/>
+<path d="M100 76 80 65M114 58 102 36M91 99 78 98" stroke="#3482fa" stroke-width="7"/>
+<path d="M522 194 544 207M509 212 516 229" stroke="#ff7062" stroke-width="7"/>
+<circle cx="459" cy="24" r="6" fill="#ff8475"/><circle cx="157" cy="27" r="5" fill="#59ccce"/>
+<circle cx="595" cy="157" r="6" stroke="#58c7b9" stroke-width="4"/>
+<circle cx="61" cy="214" r="4" fill="#ff8163"/>
+</g></svg>

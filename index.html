@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#eff8ff" />
+    <meta
+      name="description"
+      content="Chơi cờ Caro miễn phí trên bàn 15×15. Rủ bạn vào phòng online, đấu với máy hoặc chơi chung một thiết bị."
+    />
+    <link rel="icon" href="/logo.svg" />
+    <title>Caro · Năm quân một hàng</title>
+  </head>
+  <body>
+    <header>
+      <button id="brand" aria-label="Trang chủ">
+        <img src="/logo.svg" alt="" />Caro
+      </button>
+      <nav>
+        <button id="sound" class="small"></button
+        ><button id="how" class="small" aria-label="Luật chơi">
+          <i data-lucide="book-open"></i><span>Luật chơi</span>
+        </button>
+      </nav>
+    </header>
+    <main>
+      <section id="menu">
+        <img class="hero" src="/hero.svg" alt="" width="640" height="278" />
+        <h1>Cờ Caro</h1>
+        <div class="modes">
+          <button class="mode blue" id="online">
+            <span class="badge"><i data-lucide="globe"></i></span
+            ><strong>Chơi online</strong><i data-lucide="arrow-right"></i>
+          </button>
+          <button class="mode orange" id="bot">
+            <span class="badge"><i data-lucide="bot"></i></span
+            ><strong>Đấu với máy</strong><i data-lucide="arrow-right"></i>
+          </button>
+          <button class="mode teal" id="local">
+            <span class="badge"><i data-lucide="users-round"></i></span
+            ><strong>Hai người</strong><i data-lucide="arrow-right"></i>
+          </button>
+        </div>
+      </section>
+      <section id="match" hidden>
+        <div class="match-top">
+          <button id="back" aria-label="Quay lại" class="small">
+            <i data-lucide="arrow-left"></i>
+          </button>
+          <h2 id="title"></h2>
+          <button class="small" id="undo" aria-label="Đi lại" title="Đi lại">
+            <i data-lucide="undo-2"></i>
+          </button>
+          <button
+            id="copy"
+            aria-label="Sao chép liên kết"
+            title="Sao chép liên kết"
+            class="small"
+          >
+            <i data-lucide="link"></i>
+          </button>
+        </div>
+        <div class="players">
+          <div id="p1"><span class="mark x"></span><span></span></div>
+          <b>VS</b>
+          <div id="p2"><span class="mark o"></span><span></span></div>
+        </div>
+        <div id="frame">
+          <div id="board" aria-label="Bàn cờ 15 nhân 15"></div>
+        </div>
+        <div class="bottom">
+          <span id="status" role="status"></span
+          ><button id="again" class="primary" hidden>Chơi lại</button>
+        </div>
+      </section>
+    </main>
+    <dialog>
+      <form method="dialog">
+        <button class="small" aria-label="Đóng"><i data-lucide="x"></i></button>
+      </form>
+      <div id="popup"></div>
+    </dialog>
+    <div id="toast" role="status"></div>
+    <script type="module" src="/src/app.js"></script>
+  </body>
+</html>
