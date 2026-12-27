@@ -8,25 +8,34 @@ export const axes = [
   [1, -1],
 ];
 const offset = (x, y, dx, dy, n) => key(x + n * dx, y + n * dy);
-function winning(board, last) {
+function winning(board, last, blockTwoEnds = false) {
   if (!last) return;
   const [x, y] = coords(last),
-    player = board.get(last);
+    player = board.get(last),
+    opp = player === 1 ? 2 : 1;
   for (const [dx, dy] of axes) {
-    const line = [];
-    for (let n = -4; n <= 4; n++) {
-      const p = offset(x, y, dx, dy, n);
-      if (board.get(p) !== player) line.length = 0;
-      else line.push(p);
-      if (line.length === 5) return line;
+    let neg = 0;
+    while (board.get(offset(x, y, dx, dy, -(neg + 1))) === player) neg++;
+    let pos = 0;
+    while (board.get(offset(x, y, dx, dy, pos + 1)) === player) pos++;
+    const len = neg + 1 + pos;
+    if (len < 5) continue;
+    if (blockTwoEnds && len === 5) {
+      const before = board.get(offset(x, y, dx, dy, -(neg + 1)));
+      const after = board.get(offset(x, y, dx, dy, pos + 1));
+      if (before === opp && after === opp) continue;
     }
+    const start = Math.max(-neg, Math.min(pos - 4, -2));
+    const line = [];
+    for (let k = start; k < start + 5; k++) line.push(offset(x, y, dx, dy, k));
+    return line;
   }
 }
-export function analyze(moves) {
+export function analyze(moves, opts = {}) {
   const board = new Map();
   moves.forEach((p, k) => board.set(p, 1 + (k % 2)));
   const last = moves.at(-1),
-    line = winning(board, last);
+    line = winning(board, last, !!opts.blockTwoEnds);
   return {
     board,
     last,

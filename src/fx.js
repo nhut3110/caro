@@ -543,10 +543,34 @@ let fxCanvas,
   fxRings = [],
   fxBeams = [],
   fxFlashes = [],
+  fxTimers = [],
+  boardProjector = null,
   fxRaf = 0,
   fxW = 0,
   fxH = 0,
   fxLast = 0;
+
+export function setBoardProjector(fn) {
+  boardProjector = fn;
+}
+
+export function clearBoardFX() {
+  for (const id of fxTimers) clearTimeout(id);
+  fxTimers.length = 0;
+  fxParts = fxParts.filter((p) => !p.world);
+  fxRings = fxRings.filter((r) => !r.world);
+  fxBeams = fxBeams.filter((b) => !b.world);
+  fxFlashes = fxFlashes.filter((f) => !f.world);
+  if (
+    fxCtx &&
+    !fxParts.length &&
+    !fxRings.length &&
+    !fxBeams.length &&
+    !fxFlashes.length
+  ) {
+    fxCtx.clearRect(0, 0, fxW, fxH);
+  }
+}
 
 function ensureFxCanvas() {
   if (fxCanvas) return;
@@ -557,14 +581,16 @@ function ensureFxCanvas() {
   fxCtx = fxCanvas.getContext("2d");
   const resize = () => {
     const dpr = Math.min(2, devicePixelRatio || 1);
-    fxW = innerWidth;
-    fxH = innerHeight;
+    fxW = document.documentElement.clientWidth || innerWidth;
+    fxH = document.documentElement.clientHeight || innerHeight;
     fxCanvas.width = Math.round(fxW * dpr);
     fxCanvas.height = Math.round(fxH * dpr);
     fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   };
   resize();
   addEventListener("resize", resize);
+  window.visualViewport?.addEventListener("resize", resize);
+  window.visualViewport?.addEventListener("scroll", resize);
 }
 
 function drawShape(ctx, shape, pt, scale) {
@@ -604,6 +630,33 @@ function tickFx(now) {
   fxLast = now;
   fxCtx.clearRect(0, 0, fxW, fxH);
 
+  // Sample canvas offset & board clip rect once per frame so world-anchored FX stay 0px locked
+  const fxRect = fxCanvas ? fxCanvas.getBoundingClientRect() : { left: 0, top: 0 };
+  const ox = fxRect.left || 0;
+  const oy = fxRect.top || 0;
+  const proj = (wx, wy) => {
+    const p = boardProjector(wx, wy);
+    return { ...p, x: p.x - ox, y: p.y - oy };
+  };
+  const clipSample = boardProjector ? boardProjector(0, 0) : null;
+  const clipRect = clipSample?.clip && clipSample.clip.width > 0 ? clipSample.clip : null;
+  const withWorldClip = (isWorld, drawFn) => {
+    fxCtx.save();
+    if (isWorld && clipRect) {
+      const pad = 12;
+      fxCtx.beginPath();
+      fxCtx.rect(
+        clipRect.left - ox - pad,
+        clipRect.top - oy - pad,
+        clipRect.width + pad * 2,
+        clipRect.height + pad * 2,
+      );
+      fxCtx.clip();
+    }
+    drawFn();
+    fxCtx.restore();
+  };
+
   // Soft radial micro-flashes on cell placement
   for (let i = fxFlashes.length - 1; i >= 0; i--) {
     const f = fxFlashes[i];
@@ -612,21 +665,23 @@ function tickFx(now) {
       fxFlashes.splice(i, 1);
       continue;
     }
+    const pos = f.world && boardProjector ? proj(f.wx, f.wy) : { x: f.x - ox, y: f.y - oy, cell: 40 };
+    const scale = f.world && pos.cell ? Math.max(0.72, Math.min(1.3, pos.cell / 40)) : 1;
     const p = f.t / f.dur;
-    const rad = f.r * (0.4 + p * 0.9);
-    const grad = fxCtx.createRadialGradient(f.x, f.y, 0, f.x, f.y, rad);
-    grad.addColorStop(0, f.color);
-    grad.addColorStop(1, "transparent");
-    fxCtx.save();
-    fxCtx.globalAlpha = (1 - p) * 0.48;
-    fxCtx.fillStyle = grad;
-    fxCtx.beginPath();
-    fxCtx.arc(f.x, f.y, rad, 0, Math.PI * 2);
-    fxCtx.fill();
-    fxCtx.restore();
+    const rad = f.r * scale * (0.4 + p * 0.9);
+    withWorldClip(f.world, () => {
+      const grad = fxCtx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, rad);
+      grad.addColorStop(0, f.color);
+      grad.addColorStop(1, "transparent");
+      fxCtx.globalAlpha = (1 - p) * 0.48;
+      fxCtx.fillStyle = grad;
+      fxCtx.beginPath();
+      fxCtx.arc(pos.x, pos.y, rad, 0, Math.PI * 2);
+      fxCtx.fill();
+    });
   }
 
-  // Winning 5-in-a-row stylized energy beams
+  // Winning 5-in-a-row stylized energy beams (live-projected every frame!)
   for (let i = fxBeams.length - 1; i >= 0; i--) {
     const b = fxBeams[i];
     b.t += dt;
@@ -634,77 +689,83 @@ function tickFx(now) {
       fxBeams.splice(i, 1);
       continue;
     }
+    const p1 = b.world && boardProjector ? proj(b.wx1, b.wy1) : { x: b.x1 - ox, y: b.y1 - oy, cell: 40 };
+    const p2 = b.world && boardProjector ? proj(b.wx2, b.wy2) : { x: b.x2 - ox, y: b.y2 - oy, cell: 40 };
+    const x1 = p1.x,
+      y1 = p1.y,
+      x2 = p2.x,
+      y2 = p2.y;
+    const scale = b.world && p1.cell ? Math.max(0.72, Math.min(1.3, p1.cell / 40)) : 1;
     const p = b.t / b.dur;
-    const grow = Math.min(1, p * 2.5);
-    const alpha = p < 0.55 ? 1 : 1 - (p - 0.55) / 0.45;
-    const ex = b.x1 + (b.x2 - b.x1) * grow,
-      ey = b.y1 + (b.y2 - b.y1) * grow;
+    const grow = Math.min(1, 1 - (1 - Math.min(1, p * 2.4)) ** 3);
+    const alpha = p < 0.6 ? 1 : 1 - (p - 0.6) / 0.4;
+    const ex = x1 + (x2 - x1) * grow,
+      ey = y1 + (y2 - y1) * grow;
 
-    fxCtx.save();
-    fxCtx.lineCap = "round";
-    fxCtx.lineJoin = "round";
+    withWorldClip(b.world, () => {
+      fxCtx.lineCap = "round";
+      fxCtx.lineJoin = "round";
 
-    if (b.style === "lightning") {
-      // Crackling electric lightning bolt!
-      const segs = 9;
-      const dx = ex - b.x1,
-        dy = ey - b.y1;
-      const len = Math.hypot(dx, dy) || 1;
-      const nx = -dy / len,
-        ny = dx / len;
-      const drawBolt = (width, color, a) => {
-        fxCtx.globalAlpha = a;
-        fxCtx.strokeStyle = color;
-        fxCtx.lineWidth = width;
+      if (b.style === "lightning") {
+        const segs = 9;
+        const dx = ex - x1,
+          dy = ey - y1;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len,
+          ny = dx / len;
+        const drawBolt = (width, color, a) => {
+          fxCtx.globalAlpha = a;
+          fxCtx.strokeStyle = color;
+          fxCtx.lineWidth = width * scale;
+          fxCtx.beginPath();
+          fxCtx.moveTo(x1, y1);
+          for (let s = 1; s < segs; s++) {
+            const frac = s / segs;
+            const jitter = Math.sin(s * 7.3 + p * 38) * 7.5 * scale;
+            fxCtx.lineTo(x1 + dx * frac + nx * jitter, y1 + dy * frac + ny * jitter);
+          }
+          fxCtx.lineTo(ex, ey);
+          fxCtx.stroke();
+        };
+        drawBolt(16, b.glow, alpha * 0.36);
+        drawBolt(4.6, "#ffffff", alpha * 0.96);
+      } else if (b.style === "rainbow") {
+        const grad = fxCtx.createLinearGradient(x1, y1, x2, y2);
+        grad.addColorStop(0, "#f472b6");
+        grad.addColorStop(0.33, "#facc15");
+        grad.addColorStop(0.66, "#34d399");
+        grad.addColorStop(1, "#38bdf8");
+        fxCtx.globalAlpha = alpha * 0.48;
+        fxCtx.strokeStyle = grad;
+        fxCtx.lineWidth = 20 * scale;
         fxCtx.beginPath();
-        fxCtx.moveTo(b.x1, b.y1);
-        for (let s = 1; s < segs; s++) {
-          const frac = s / segs;
-          const jitter = Math.sin(s * 7.3 + p * 38) * 9;
-          fxCtx.lineTo(b.x1 + dx * frac + nx * jitter, b.y1 + dy * frac + ny * jitter);
-        }
+        fxCtx.moveTo(x1, y1);
         fxCtx.lineTo(ex, ey);
         fxCtx.stroke();
-      };
-      drawBolt(18, b.glow, alpha * 0.36);
-      drawBolt(5, "#ffffff", alpha * 0.96);
-    } else if (b.style === "rainbow") {
-      const grad = fxCtx.createLinearGradient(b.x1, b.y1, b.x2, b.y2);
-      grad.addColorStop(0, "#f472b6");
-      grad.addColorStop(0.33, "#facc15");
-      grad.addColorStop(0.66, "#34d399");
-      grad.addColorStop(1, "#38bdf8");
-      fxCtx.globalAlpha = alpha * 0.48;
-      fxCtx.strokeStyle = grad;
-      fxCtx.lineWidth = 22;
-      fxCtx.beginPath();
-      fxCtx.moveTo(b.x1, b.y1);
-      fxCtx.lineTo(ex, ey);
-      fxCtx.stroke();
-      fxCtx.globalAlpha = alpha * 0.95;
-      fxCtx.strokeStyle = "#ffffff";
-      fxCtx.lineWidth = 5;
-      fxCtx.stroke();
-    } else {
-      fxCtx.globalAlpha = alpha * 0.38;
-      fxCtx.strokeStyle = b.glow;
-      fxCtx.lineWidth = 20;
-      fxCtx.beginPath();
-      fxCtx.moveTo(b.x1, b.y1);
-      fxCtx.lineTo(ex, ey);
-      fxCtx.stroke();
-      fxCtx.globalAlpha = alpha * 0.95;
-      fxCtx.strokeStyle = b.color;
-      fxCtx.lineWidth = 5.5;
-      fxCtx.beginPath();
-      fxCtx.moveTo(b.x1, b.y1);
-      fxCtx.lineTo(ex, ey);
-      fxCtx.stroke();
-    }
-    fxCtx.restore();
+        fxCtx.globalAlpha = alpha * 0.95;
+        fxCtx.strokeStyle = "#ffffff";
+        fxCtx.lineWidth = 4.6 * scale;
+        fxCtx.stroke();
+      } else {
+        fxCtx.globalAlpha = alpha * 0.38;
+        fxCtx.strokeStyle = b.glow;
+        fxCtx.lineWidth = 18 * scale;
+        fxCtx.beginPath();
+        fxCtx.moveTo(x1, y1);
+        fxCtx.lineTo(ex, ey);
+        fxCtx.stroke();
+        fxCtx.globalAlpha = alpha * 0.95;
+        fxCtx.strokeStyle = b.color;
+        fxCtx.lineWidth = 5 * scale;
+        fxCtx.beginPath();
+        fxCtx.moveTo(x1, y1);
+        fxCtx.lineTo(ex, ey);
+        fxCtx.stroke();
+      }
+    });
   }
 
-  // Shockwave / Sigil / Hex / Pixel Square Rings
+  // Shockwave / Sigil / Hex / Pixel Square Rings (live-projected!)
   for (let i = fxRings.length - 1; i >= 0; i--) {
     const r = fxRings[i];
     r.t += dt;
@@ -712,38 +773,40 @@ function tickFx(now) {
       fxRings.splice(i, 1);
       continue;
     }
+    const pos = r.world && boardProjector ? proj(r.wx, r.wy) : { x: r.x - ox, y: r.y - oy, cell: 40 };
+    const scale = r.world && pos.cell ? Math.max(0.72, Math.min(1.3, pos.cell / 40)) : 1;
     const p = r.t / r.dur;
     const ease = 1 - (1 - p) ** 3;
-    const rad = r.r0 + (r.r1 - r.r0) * ease;
-    fxCtx.save();
-    fxCtx.globalAlpha = (1 - p) * r.alpha;
-    fxCtx.strokeStyle = r.color;
-    fxCtx.lineWidth = Math.max(1.2, r.width * (1 - p * 0.65));
-    if (r.dash) fxCtx.setLineDash(r.dash);
-    fxCtx.translate(r.x, r.y);
-    if (r.spin) fxCtx.rotate(p * r.spin);
-    if (r.poly === 6) {
-      fxCtx.beginPath();
-      for (let k = 0; k < 6; k++) {
-        const a = (k * Math.PI) / 3;
-        const px = Math.cos(a) * rad,
-          py = Math.sin(a) * rad;
-        if (k === 0) fxCtx.moveTo(px, py);
-        else fxCtx.lineTo(px, py);
+    const rad = (r.r0 + (r.r1 - r.r0) * ease) * scale;
+    withWorldClip(r.world, () => {
+      fxCtx.globalAlpha = (1 - p) * r.alpha;
+      fxCtx.strokeStyle = r.color;
+      fxCtx.lineWidth = Math.max(1.2, r.width * scale * (1 - p * 0.65));
+      if (r.dash) fxCtx.setLineDash(r.dash);
+      fxCtx.translate(pos.x, pos.y);
+      if (r.spin) fxCtx.rotate(p * r.spin);
+      if (r.poly === 6) {
+        fxCtx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = (k * Math.PI) / 3;
+          const px = Math.cos(a) * rad,
+            py = Math.sin(a) * rad;
+          if (k === 0) fxCtx.moveTo(px, py);
+          else fxCtx.lineTo(px, py);
+        }
+        fxCtx.closePath();
+        fxCtx.stroke();
+      } else if (r.poly === 4) {
+        fxCtx.strokeRect(-rad, -rad, rad * 2, rad * 2);
+      } else {
+        fxCtx.beginPath();
+        fxCtx.arc(0, 0, rad, 0, Math.PI * 2);
+        fxCtx.stroke();
       }
-      fxCtx.closePath();
-      fxCtx.stroke();
-    } else if (r.poly === 4) {
-      fxCtx.strokeRect(-rad, -rad, rad * 2, rad * 2);
-    } else {
-      fxCtx.beginPath();
-      fxCtx.arc(0, 0, rad, 0, Math.PI * 2);
-      fxCtx.stroke();
-    }
-    fxCtx.restore();
+    });
   }
 
-  // Burst Particles
+  // Burst Particles (world-anchored relative offsets follow pan/zoom smoothly!)
   for (let i = fxParts.length - 1; i >= 0; i--) {
     const pt = fxParts[i];
     pt.t += dt;
@@ -755,18 +818,30 @@ function tickFx(now) {
     const d = Math.pow(pt.drag ?? 0.93, dt * 60);
     pt.vx *= d;
     pt.vy = pt.vy * d + (pt.g || 0) * dt;
-    pt.x += pt.vx * dt;
-    pt.y += pt.vy * dt;
+    let drawX, drawY, cellScale = 1;
+    if (pt.world && boardProjector) {
+      pt.ox += pt.vx * dt;
+      pt.oy += pt.vy * dt;
+      const anchor = proj(pt.wx, pt.wy);
+      cellScale = anchor.cell ? Math.max(0.72, Math.min(1.3, anchor.cell / 40)) : 1;
+      drawX = anchor.x + pt.ox * cellScale;
+      drawY = anchor.y + pt.oy * cellScale;
+    } else {
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      drawX = pt.x - ox;
+      drawY = pt.y - oy;
+    }
     pt.rot += (pt.vr || 0) * dt;
     const alpha = Math.max(0, 1 - p ** 1.65);
-    const scale = 1 - p * 0.3;
+    const scale = (1 - p * 0.3) * cellScale;
 
-    fxCtx.save();
-    fxCtx.globalAlpha = alpha;
-    fxCtx.fillStyle = pt.color;
-    fxCtx.strokeStyle = pt.color;
-    drawShape(fxCtx, pt.shape, pt, scale);
-    fxCtx.restore();
+    withWorldClip(pt.world, () => {
+      fxCtx.globalAlpha = alpha;
+      fxCtx.fillStyle = pt.color;
+      fxCtx.strokeStyle = pt.color;
+      drawShape(fxCtx, pt.shape, { ...pt, x: drawX, y: drawY }, scale);
+    });
   }
 
   if (fxParts.length || fxRings.length || fxBeams.length || fxFlashes.length) {
@@ -1023,18 +1098,26 @@ const presetFor = (skinId) => {
   return FX_PRESETS[skin.fx] ?? FX_PRESETS.basic;
 };
 
-export function burstAt(x, y, owner = 1, skinId = "basic", power = 1) {
+function spawnBurst(
+  coordsObj,
+  owner = 1,
+  skinId = "basic",
+  power = 1,
+  isWorld = false,
+) {
   if (!fxEnabled || reducedMotion()) return;
   ensureFxCanvas();
   const cfg = presetFor(skinId);
   const palette = owner === 1 ? cfg.xColors : cfg.oColors;
   const mainColor = palette[0];
+  const anchor = isWorld
+    ? { world: true, wx: coordsObj.wx, wy: coordsObj.wy }
+    : { world: false, x: coordsObj.x, y: coordsObj.y };
 
   if (skinId !== "basic") {
     fxFlashes.push({
-      x,
-      y,
-      r: 36 * power,
+      ...anchor,
+      r: 34 * power,
       color: mainColor,
       t: 0,
       dur: 0.28,
@@ -1042,22 +1125,20 @@ export function burstAt(x, y, owner = 1, skinId = "basic", power = 1) {
   }
 
   fxRings.push({
-    x,
-    y,
+    ...anchor,
     r0: 8 * power,
-    r1: (skinId === "basic" ? 28 : 46) * power,
+    r1: (skinId === "basic" ? 26 : 42) * power,
     t: 0,
-    dur: skinId === "basic" ? 0.3 : 0.46,
+    dur: skinId === "basic" ? 0.3 : 0.44,
     color: mainColor,
     ...cfg.ring,
   });
 
   if (cfg.ring.double) {
     fxRings.push({
-      x,
-      y,
+      ...anchor,
       r0: 4,
-      r1: 30 * power,
+      r1: 28 * power,
       t: 0,
       dur: 0.34,
       color: palette[1] || mainColor,
@@ -1074,14 +1155,16 @@ export function burstAt(x, y, owner = 1, skinId = "basic", power = 1) {
     const spd = rand(cfg.speed[0], cfg.speed[1]) * power;
     let shape = cfg.shapes[i % cfg.shapes.length];
     if (skinId === "sakura") shape = owner === 1 ? "petal" : "leaf";
-    if (skinId === "dragonice") shape = owner === 1 ? "spark" : i % 2 ? "flake" : "diamond";
+    if (skinId === "dragonice")
+      shape = owner === 1 ? "spark" : i % 2 ? "flake" : "diamond";
     fxParts.push({
-      x,
-      y,
+      ...anchor,
+      ox: 0,
+      oy: 0,
       vx: Math.cos(angle) * spd,
       vy: Math.sin(angle) * spd - (cfg.g && cfg.g < 0 ? 28 : 0),
       g: cfg.g || 0,
-      r: rand(cfg.r[0], cfg.r[1]) * Math.min(1.32, power),
+      r: rand(cfg.r[0], cfg.r[1]) * Math.min(1.28, power),
       rot: rand(0, 6.28),
       vr: rand(-7.5, 7.5),
       color: pick(palette),
@@ -1094,6 +1177,45 @@ export function burstAt(x, y, owner = 1, skinId = "basic", power = 1) {
   kickFx();
 }
 
+export function burstAt(x, y, owner = 1, skinId = "basic", power = 1) {
+  spawnBurst({ x, y }, owner, skinId, power, false);
+}
+
+export function burstAtWorld(wx, wy, owner = 1, skinId = "basic", power = 1) {
+  spawnBurst({ wx, wy }, owner, skinId, power, true);
+}
+
+export function celebrateLineWorld(worldCells, winner = 1, skinId = "basic") {
+  if (!fxEnabled || reducedMotion() || !worldCells.length) return;
+  ensureFxCanvas();
+  const cfg = presetFor(skinId);
+  const palette = winner === 1 ? cfg.xColors : cfg.oColors;
+  if (worldCells.length >= 2) {
+    const [wx1, wy1] = worldCells[0];
+    const [wx2, wy2] = worldCells[worldCells.length - 1];
+    fxBeams.push({
+      world: true,
+      wx1,
+      wy1,
+      wx2,
+      wy2,
+      color: "#ffffff",
+      glow: palette[0],
+      style: cfg.beam || "glow",
+      t: 0,
+      dur: 0.9,
+    });
+    kickFx();
+  }
+  worldCells.forEach(([wx, wy], idx) => {
+    const tid = setTimeout(
+      () => burstAtWorld(wx, wy, winner, skinId, 1.24),
+      idx * 65,
+    );
+    fxTimers.push(tid);
+  });
+}
+
 export function celebrateLine(points, winner = 1, skinId = "basic") {
   if (!fxEnabled || reducedMotion() || !points.length) return;
   ensureFxCanvas();
@@ -1103,6 +1225,7 @@ export function celebrateLine(points, winner = 1, skinId = "basic") {
     const a = points[0],
       b = points[points.length - 1];
     fxBeams.push({
+      world: false,
       x1: a.x,
       y1: a.y,
       x2: b.x,
@@ -1111,12 +1234,13 @@ export function celebrateLine(points, winner = 1, skinId = "basic") {
       glow: palette[0],
       style: cfg.beam || "glow",
       t: 0,
-      dur: 0.72,
+      dur: 0.78,
     });
     kickFx();
   }
   points.forEach((pt, idx) => {
-    setTimeout(() => burstAt(pt.x, pt.y, winner, skinId, 1.32), idx * 72);
+    const tid = setTimeout(() => burstAt(pt.x, pt.y, winner, skinId, 1.24), idx * 65);
+    fxTimers.push(tid);
   });
 }
 

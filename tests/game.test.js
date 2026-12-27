@@ -40,3 +40,47 @@ test("no draw at 225", () => {
   assert.ok(!moves.includes(bot(moves)));
   assert.equal(analyze([...moves, "15,19"]).board.size, 226);
 });
+test("blockTwoEnds rule ignores 5 blocked on both ends, allows 1-open or 6+", () => {
+  // O at (0,0) and (6,0), X at (1,0)..(5,0) -> blocked on both ends
+  const blocked = [
+    "1,0",
+    "0,0",
+    "2,0",
+    "6,0",
+    "3,0",
+    "10,10",
+    "4,0",
+    "10,11",
+    "5,0",
+  ];
+  assert.equal(analyze(blocked).result, 1);
+  assert.equal(analyze(blocked, { blockTwoEnds: true }).result, 0);
+  // Open on right end (no O at 6,0) -> wins even with blockTwoEnds
+  const openOne = [
+    "1,0",
+    "0,0",
+    "2,0",
+    "10,10",
+    "3,0",
+    "10,11",
+    "4,0",
+    "10,12",
+    "5,0",
+  ];
+  assert.equal(analyze(openOne, { blockTwoEnds: true }).result, 1);
+  // 6 in a row blocked on both ends -> wins with blockTwoEnds
+  const overline = [
+    "1,0",
+    "0,0",
+    "2,0",
+    "7,0",
+    "3,0",
+    "10,10",
+    "4,0",
+    "10,11",
+    "6,0",
+    "10,12",
+    "5,0",
+  ];
+  assert.equal(analyze(overline, { blockTwoEnds: true }).result, 1);
+});

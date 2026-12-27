@@ -1,6 +1,12 @@
 import { N, coords, key } from "./game.js";
 import { markHTML } from "./cosmetics.js";
-import { burstAt, celebrateLine, setDragging } from "./fx.js";
+import {
+  burstAtWorld,
+  celebrateLineWorld,
+  clearBoardFX,
+  setBoardProjector,
+  setDragging,
+} from "./fx.js";
 
 const ZOOM_STEPS = [28, 34, 40, 48, 56];
 const DEFAULT_ZOOM = 2; // ~40px cells on mobile
@@ -470,6 +476,27 @@ export function cancelPending() {
 export function setupBoard(move, options = {}) {
   moveFn = move;
   hooks = { ...hooks, ...options };
+  setBoardProjector((wx, wy) => {
+    const br = board.getBoundingClientRect();
+    const el = cells[mod(wy, totalRows) * totalCols + mod(wx, totalCols)];
+    if (el && el._x === wx && el._y === wy) {
+      const er = el.getBoundingClientRect();
+      if (er.width > 0) {
+        return {
+          x: er.left + er.width / 2,
+          y: er.top + er.height / 2,
+          cell: er.width,
+          clip: br,
+        };
+      }
+    }
+    return {
+      x: br.left + 1 + (wx + 0.5 - camX) * stepX,
+      y: br.top + 1 + (wy + 0.5 - camY) * stepY,
+      cell: stepX,
+      clip: br,
+    };
+  });
   buildCells();
   if (typeof ResizeObserver !== "undefined") {
     new ResizeObserver(() => measure(true)).observe(board);
@@ -657,6 +684,7 @@ export function paintBoard(next, canPlay, reset) {
   playable = canPlay;
   if (reset) {
     stopAnim();
+    clearBoardFX();
     setPending(null);
     freshCell = null;
     originX = 0;
@@ -672,39 +700,11 @@ export function paintBoard(next, canPlay, reset) {
     if (next.last) {
       const [x, y] = coords(next.last);
       const owner = next.board.get(next.last);
-      const fireMoveFX = () => {
-        if (reset || !owner) return;
-        const el = cells[mod(y, totalRows) * totalCols + mod(x, totalCols)];
-        if (el && el._cell === next.last) {
-          const r = el.getBoundingClientRect();
-          if (r.width > 0) {
-            burstAt(
-              r.left + r.width / 2,
-              r.top + r.height / 2,
-              owner,
-              skins[owner],
-            );
-          }
-        }
-      };
       if (next.line) {
         renderCells(true);
         focusOn(next.line[2], !reset);
         if (!reset && owner) {
-          setTimeout(() => {
-            const pts = [];
-            for (const cellKey of next.line) {
-              const [wx, wy] = coords(cellKey);
-              const el =
-                cells[mod(wy, totalRows) * totalCols + mod(wx, totalCols)];
-              if (el && el._cell === cellKey) {
-                const r = el.getBoundingClientRect();
-                if (r.width > 0)
-                  pts.push({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
-              }
-            }
-            if (pts.length) celebrateLine(pts, owner, skins[owner]);
-          }, 120);
+          celebrateLineWorld(next.line.map(coords), owner, skins[owner]);
         }
       } else {
         const mx = Math.min(3, Math.max(1, Math.floor((cols - 1) / 3))),
@@ -733,7 +733,7 @@ export function paintBoard(next, canPlay, reset) {
           if (autoFollow && Math.hypot(destX - camX, destY - camY) > 0.05) {
             animateTo(destX, destY);
           }
-          requestAnimationFrame(fireMoveFX);
+          if (owner) burstAtWorld(x, y, owner, skins[owner]);
         }
       }
     } else {

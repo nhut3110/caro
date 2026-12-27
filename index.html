@@ -120,11 +120,16 @@
           </div>
         </div>
         <div class="players">
-          <div id="p1"><span class="mark x"></span><span></span></div>
+          <div id="p1">
+            <span class="mark x"></span><span></span><em class="p-timer" id="t1" hidden></em>
+          </div>
           <b>VS</b>
-          <div id="p2"><span class="mark o"></span><span></span></div>
+          <div id="p2">
+            <span class="mark o"></span><span></span><em class="p-timer" id="t2" hidden></em>
+          </div>
         </div>
         <div id="frame">
+          <div id="turn-progress" hidden><span></span></div>
           <div id="board" aria-label="Bàn cờ, kéo để di chuyển"></div>
         </div>
         <div class="bottom">

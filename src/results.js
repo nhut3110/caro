@@ -42,6 +42,7 @@ export function resultView({
   volume = 1,
   skinId = "basic",
   winnerSkin = "basic",
+  timeout = false,
   onLoseAudio,
   demo = false,
 }) {
@@ -73,12 +74,13 @@ export function resultView({
       : "";
   const summaryText =
     result === 3 ? t("draw") : t("winMark", { mark: markChar });
+  const timeTag = timeout ? "<b></b>⏱ " + t("resultTimeoutTag") : "";
   popup(
     title,
     `<div class="${finishClass}" id="finish">
    <div class="prize"><img src="${illustration}" alt=""></div>
    ${badge}
-   <div class="summary">${mark}<span>${summaryText}</span><b></b>${t("resultMoves", { n: g.moves.length })}${lvlTag}</div>
+   <div class="summary">${mark}<span>${summaryText}</span><b></b>${t("resultMoves", { n: g.moves.length })}${lvlTag}${timeTag}</div>
    <div id="vote" role="status"></div>
    ${
      demo

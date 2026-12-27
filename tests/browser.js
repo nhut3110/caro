@@ -55,6 +55,7 @@ try {
   await shot(a, "desk");
   await shot(b, "mobile");
   await a.click("#local");
+  await a.click("#start-match");
   for (const i of [96, 82, 112, 128, 98, 97, 111, 113, 126, 110])
     await play(a, i);
   await shot(a, "play");
@@ -65,8 +66,9 @@ try {
   await a.click("#back");
   await a.click("#exit");
   await b.tap("#bot");
-  await b.waitForSelector("[data-bot-level=\"hard\"]");
-  await b.tap("[data-bot-level=\"hard\"]");
+  await b.waitForSelector('[data-bot-level="hard"]');
+  await b.tap('[data-bot-level="hard"]');
+  await b.tap("#start-match");
   // Verify mobile board fills viewport height and cells are touch-friendly (>= 32px)
   const mobileBoard = await b.locator("#board").boundingBox();
   const mobileCell = await cell(b, 112).boundingBox();
@@ -109,6 +111,7 @@ try {
   await a.context().setOffline(true);
   await a.reload();
   await a.click("#local");
+  await a.click("#start-match");
   for (const i of [0, 15, 1, 16, 2, 17, 3, 18, 4]) await play(a, i);
   assert.equal(await a.locator(".won").count(), 5);
   await a.waitForSelector("dialog[open] #rematch");
@@ -145,6 +148,7 @@ try {
   await a.click("#dialog-close");
   await a.waitForSelector("dialog[open]", { state: "hidden" });
   await a.click("#local");
+  await a.click("#start-match");
   await a.getByText("Lượt của X").waitFor();
   for (const i of [112, 97, 113, 98, 114, 99, 115, 100, 116]) await play(a, i);
   await a.waitForSelector("dialog[open] #rematch");

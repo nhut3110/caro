@@ -34,6 +34,9 @@ import {
   QrCode,
   Copy,
   Share2,
+  SlidersHorizontal,
+  Timer,
+  ChevronDown,
 } from "lucide";
 import {
   setupBoard,
@@ -59,6 +62,7 @@ import {
   setAmbient,
   setFXEnabled,
   burstAt,
+  clearBoardFX,
   playSkinSound,
   stopResultFX,
 } from "./fx.js";
@@ -69,7 +73,7 @@ import {
   resultView,
   refreshResult,
 } from "./results.js";
-import { analyze } from "./game.js";
+import { analyze, bot as quickBot } from "./game.js";
 import { LEVELS, levelById, bestMove } from "./ai.js";
 import { rpc, watch } from "./rooms.js";
 import {
@@ -119,6 +123,9 @@ const icons = () =>
       QrCode,
       Copy,
       Share2,
+      SlidersHorizontal,
+      Timer,
+      ChevronDown,
     },
   });
 const dialog = document.querySelector("dialog");
@@ -137,11 +144,11 @@ const store = {
   },
 };
 
-// Initialize language first
 initLang(store.get("lang"));
 
-// Core user preferences (persisted in localStorage)
+const VALID_TIMERS = [0, 15, 30, 45, 60];
 const legacyMuted = store.get("mute") === "1";
+
 let audio,
   sfxOn = store.get("sfx") !== null ? store.get("sfx") === "1" : !legacyMuted,
   musicOn =
@@ -158,9 +165,14 @@ let audio,
     store.get("cellSize") !== null
       ? Math.max(1, Math.min(3, Number(store.get("cellSize")) || 2))
       : 2,
-  activeTheme = themeById(store.get("theme")).id,
-  skinX = skinById(store.get("skinX")).id,
-  skinO = skinById(store.get("skinO")).id,
+  // User's persistent global defaults
+  globalTheme = themeById(store.get("theme")).id,
+  globalSkinX = skinById(store.get("skinX")).id,
+  globalSkinO = skinById(store.get("skinO")).id,
+  // Currently rendered theme & skins (may be overridden per room!)
+  activeTheme = globalTheme,
+  skinX = globalSkinX,
+  skinO = globalSkinO,
   botLevel = levelById(store.get("botLevel")).id,
   botWorker = null,
   botReqId = 0,
@@ -173,9 +185,28 @@ let audio,
       : matchMedia("(pointer: coarse)").matches,
   timer,
   botTimer,
+  turnInterval = 0,
+  turnKey = "",
+  turnDeadline = 0,
+  lastTickSec = -1,
   game,
   watcher,
   loading = false;
+
+// Reusable draft for Room Setup dialogs
+let roomDraft = {
+  turnTime: 0,
+  timeoutMode: "lose", // "lose" | "auto"
+  blockTwoEnds: false,
+  allowUndo: true,
+  firstSide: "x", // "x" (human first) | "o" (bot first) | "random"
+  theme: "", // "" = global default
+  skinX: "", // "" = global default
+  skinO: "",
+  p1Name: "",
+  p2Name: "",
+  skinTarget: "both",
+};
 
 mountSkinDefs();
 
@@ -198,10 +229,9 @@ function updatePlayerMarks() {
   p2.firstElementChild.outerHTML = markHTML(2, skinO, false);
 }
 
-function applyTheme(id) {
+function renderTheme(id) {
   const th = themeById(id);
   activeTheme = th.id;
-  store.set("theme", th.id);
   if (th.id === "classic")
     document.documentElement.removeAttribute("data-theme");
   else document.documentElement.dataset.theme = th.id;
@@ -209,6 +239,41 @@ function applyTheme(id) {
   if (meta && th.metaColor) meta.setAttribute("content", th.metaColor);
   applyThemeDecor(th.id);
   setAmbient(th.ambient);
+}
+
+function applyTheme(id, persist = true) {
+  const th = themeById(id);
+  if (persist) {
+    globalTheme = th.id;
+    store.set("theme", th.id);
+  }
+  if (game?.prefs) game.prefs.theme = th.id;
+  renderTheme(th.id);
+}
+
+function renderSkins(xId, oId) {
+  skinX = skinById(xId).id;
+  skinO = skinById(oId).id;
+  preloadSkin(skinX);
+  preloadSkin(skinO);
+  setSkins(skinX, skinO);
+  updatePlayerMarks();
+}
+
+function applySkins(xId, oId, persist = true) {
+  const rx = skinById(xId).id;
+  const ro = skinById(oId).id;
+  if (persist) {
+    globalSkinX = rx;
+    globalSkinO = ro;
+    store.set("skinX", rx);
+    store.set("skinO", ro);
+  }
+  if (game?.prefs) {
+    game.prefs.skinX = rx;
+    game.prefs.skinO = ro;
+  }
+  renderSkins(rx, ro);
 }
 
 function isFullscreenActive() {
@@ -263,7 +328,6 @@ async function toggleFullscreen() {
       return;
     } catch {}
   }
-  // iOS Safari fallback: immersive full-viewport mode
   document.body.classList.add("immersive");
   fullscreenUI();
   toast(t("focusToast"));
@@ -325,17 +389,6 @@ function closeDialog() {
   }, 150);
 }
 
-function applySkins(xId, oId) {
-  skinX = skinById(xId).id;
-  skinO = skinById(oId).id;
-  preloadSkin(skinX);
-  preloadSkin(skinO);
-  store.set("skinX", skinX);
-  store.set("skinO", skinO);
-  setSkins(skinX, skinO);
-  updatePlayerMarks();
-}
-
 function ensureAudio(allowEvenIfSfxOff = false) {
   if ((!sfxOn && !allowEvenIfSfxOff) || masterVol <= 0) return null;
   try {
@@ -368,6 +421,24 @@ function beep(freq = 630, owner = 1, skinId = "basic") {
     osc.connect(gain).connect(ctx.destination);
     osc.start();
     osc.stop(now + 0.15);
+  } catch {}
+}
+
+function tickBeep(urgent = false) {
+  if (!sfxOn || masterVol <= 0) return;
+  const ctx = ensureAudio();
+  if (!ctx) return;
+  try {
+    const osc = ctx.createOscillator(),
+      gain = ctx.createGain(),
+      now = ctx.currentTime;
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(urgent ? 940 : 760, now);
+    gain.gain.setValueAtTime(Math.max(0.0004, 0.035 * volScale()), now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start();
+    osc.stop(now + 0.065);
   } catch {}
 }
 
@@ -508,7 +579,10 @@ function openSettings() {
       dialog
         .querySelectorAll("[data-cell-size]")
         .forEach((b) =>
-          b.classList.toggle("active", Number(b.dataset.cellSize) === defaultCellSize),
+          b.classList.toggle(
+            "active",
+            Number(b.dataset.cellSize) === defaultCellSize,
+          ),
         );
     };
   });
@@ -578,8 +652,8 @@ else initZoom(defaultCellSize);
 
 setFXEnabled(fxEnabled);
 setBoardPrefs({ autoFollow, highlightLast });
-applyTheme(activeTheme);
-applySkins(skinX, skinO);
+renderTheme(globalTheme);
+renderSkins(globalSkinX, globalSkinO);
 applyI18n();
 
 $("confirm-move").onclick = confirmPending;
@@ -677,7 +751,8 @@ function openStudio(tab = studioTab) {
 
   dialog.querySelectorAll("[data-theme-pick]").forEach((btn) => {
     btn.onclick = () => {
-      applyTheme(btn.dataset.themePick);
+      // Mid-match changes apply to the room; Home menu changes persist globally
+      applyTheme(btn.dataset.themePick, !game);
       openStudio("themes");
     };
   });
@@ -699,9 +774,9 @@ function openStudio(tab = studioTab) {
   dialog.querySelectorAll("[data-skin-pick]").forEach((btn) => {
     btn.onclick = () => {
       const id = btn.dataset.skinPick;
-      if (skinTarget === "x") applySkins(id, skinO);
-      else if (skinTarget === "o") applySkins(skinX, id);
-      else applySkins(id, id);
+      if (skinTarget === "x") applySkins(id, skinO, !game);
+      else if (skinTarget === "o") applySkins(skinX, id, !game);
+      else applySkins(id, id, !game);
       const r = btn.getBoundingClientRect();
       const side = skinTarget === "o" ? 2 : 1;
       burstAt(r.left + r.width / 2, r.top + r.height * 0.4, side, id, 1.15);
@@ -743,6 +818,316 @@ function openStudio(tab = studioTab) {
 }
 $("customize").onclick = () => openStudio();
 $("match-customize").onclick = () => openStudio();
+
+// ---------- Deep Room Setup Builder (Bot, Local 2P, Online) ----------
+function roomSummaryChips(draft) {
+  const parts = [];
+  if (draft.turnTime > 0) parts.push("⏱ " + draft.turnTime + "s");
+  if (draft.blockTwoEnds) parts.push(t("badgeBlockTwo"));
+  if (draft.theme) parts.push(themeLabel(themeById(draft.theme)).name);
+  if (draft.skinX || draft.skinO) {
+    const sx = draft.skinX ? skinLabel(skinById(draft.skinX)).name : t("optUseDefault");
+    parts.push(sx);
+  }
+  return parts.length ? parts.join(" · ") : t("optUseDefault");
+}
+
+function renderRoomConfigHTML(mode, draft, collapsed = false) {
+  const timerPills = VALID_TIMERS.map((sec) => {
+    const lbl = sec === 0 ? "∞" : sec + "s";
+    return `<button type="button" class="rc-pill${draft.turnTime === sec ? " active" : ""}" data-rc-timer="${sec}">${lbl}</button>`;
+  }).join("");
+
+  const themeSwatches = [
+    `<button type="button" class="rc-chip${!draft.theme ? " active" : ""}" data-rc-theme="">${t("optUseDefault")}</button>`,
+    ...THEMES.map((th) => {
+      const lbl = themeLabel(th);
+      return `<button type="button" class="rc-chip${draft.theme === th.id ? " active" : ""}" data-rc-theme="${th.id}"><i class="rc-dot" style="background:${th.swatch[0]};border-color:${th.swatch[3]}"></i>${lbl.name}</button>`;
+    }),
+  ].join("");
+
+  const activeRoomSkin =
+    draft.skinTarget === "x"
+      ? draft.skinX
+      : draft.skinTarget === "o"
+        ? draft.skinO
+        : draft.skinX === draft.skinO
+          ? draft.skinX
+          : "";
+
+  const skinSwatches = [
+    `<button type="button" class="rc-skin-chip${!activeRoomSkin ? " active" : ""}" data-rc-skin=""><span>${t("optUseDefault")}</span></button>`,
+    ...SKINS.map((s) => {
+      const lbl = skinLabel(s);
+      return `<button type="button" class="rc-skin-chip${activeRoomSkin === s.id ? " active" : ""}" data-rc-skin="${s.id}" title="${lbl.name}">
+        <span class="rc-skin-icons">${markHTML(1, s.id, false)}${markHTML(2, s.id, false)}</span>
+        <small>${lbl.name}</small>
+      </button>`;
+    }),
+  ].join("");
+
+  const inner = `
+    <div class="rc-body">
+      ${
+        mode === "bot"
+          ? `<div class="rc-field">
+              <span class="rc-label">${t("optFirstSide")}</span>
+              <div class="rc-pills">
+                <button type="button" class="rc-pill${draft.firstSide === "x" ? " active" : ""}" data-rc-first="x">${t("optFirstHuman")}</button>
+                <button type="button" class="rc-pill${draft.firstSide === "o" ? " active" : ""}" data-rc-first="o">${t("optFirstBot")}</button>
+                <button type="button" class="rc-pill${draft.firstSide === "random" ? " active" : ""}" data-rc-first="random">${t("optFirstRandom")}</button>
+              </div>
+            </div>`
+          : ""
+      }
+      ${
+        mode === "local"
+          ? `<div class="rc-field">
+              <span class="rc-label">${t("optNamesLabel")}</span>
+              <div class="rc-names">
+                <input type="text" id="rc-p1" class="rc-input" maxlength="18" placeholder="${t("player1")}" value="${draft.p1Name.replaceAll('"', "&quot;")}">
+                <input type="text" id="rc-p2" class="rc-input" maxlength="18" placeholder="${t("player2")}" value="${draft.p2Name.replaceAll('"', "&quot;")}">
+              </div>
+            </div>`
+          : ""
+      }
+      <div class="rc-field">
+        <span class="rc-label"><i data-lucide="timer"></i>${t("optTurnTime")}</span>
+        <div class="rc-pills">${timerPills}</div>
+      </div>
+      <div class="rc-field" id="rc-timeout-wrap"${draft.turnTime > 0 ? "" : " hidden"}>
+        <span class="rc-label">${t("optTimeoutMode")}</span>
+        <div class="rc-pills">
+          <button type="button" class="rc-pill${draft.timeoutMode === "lose" ? " active" : ""}" data-rc-timeout="lose">${t("optTimeoutLose")}</button>
+          <button type="button" class="rc-pill${draft.timeoutMode === "auto" ? " active" : ""}" data-rc-timeout="auto">${t("optTimeoutAuto")}</button>
+        </div>
+      </div>
+      <label class="rc-toggle" for="rc-block2">
+        <span class="set-text"><strong>${t("optBlockTwoTitle")}</strong><small>${t("optBlockTwoDesc")}</small></span>
+        <input type="checkbox" class="set-switch" id="rc-block2"${draft.blockTwoEnds ? " checked" : ""}>
+      </label>
+      ${
+        mode !== "online"
+          ? `<label class="rc-toggle" for="rc-undo">
+              <span class="set-text"><strong>${t("optAllowUndoTitle")}</strong><small>${t("optAllowUndoDesc")}</small></span>
+              <input type="checkbox" class="set-switch" id="rc-undo"${draft.allowUndo ? " checked" : ""}>
+            </label>`
+          : ""
+      }
+      <div class="rc-field">
+        <span class="rc-label"><i data-lucide="palette"></i>${t("optRoomTheme")}</span>
+        <div class="rc-scroll">${themeSwatches}</div>
+      </div>
+      <div class="rc-field">
+        <div class="rc-label-row">
+          <span class="rc-label"><i data-lucide="sparkles"></i>${t("optRoomSkin")}</span>
+          <div class="rc-mini-seg">
+            <button type="button" class="rc-mseg${draft.skinTarget === "both" ? " active" : ""}" data-rc-starget="both">${t("targetBoth")}</button>
+            <button type="button" class="rc-mseg${draft.skinTarget === "x" ? " active" : ""}" data-rc-starget="x">${t("targetX")}</button>
+            <button type="button" class="rc-mseg${draft.skinTarget === "o" ? " active" : ""}" data-rc-starget="o">${t("targetO")}</button>
+          </div>
+        </div>
+        <div class="rc-scroll">${skinSwatches}</div>
+      </div>
+    </div>`;
+
+  return `<details class="room-config" id="room-config"${collapsed ? "" : " open"}>
+    <summary>
+      <span class="rc-sum-left"><i data-lucide="sliders-horizontal"></i><strong>${t("roomOptionsBtn")}</strong></span>
+      <span class="rc-sum-right"><em id="rc-summary">${roomSummaryChips(draft)}</em><i data-lucide="chevron-down" class="rc-chev"></i></span>
+    </summary>
+    ${inner}
+  </details>`;
+}
+
+function bindRoomConfig(draft, rerender) {
+  const updateSummary = () => {
+    const el = $("rc-summary");
+    if (el) el.textContent = roomSummaryChips(draft);
+  };
+  if ($("rc-p1")) $("rc-p1").oninput = (e) => (draft.p1Name = e.target.value);
+  if ($("rc-p2")) $("rc-p2").oninput = (e) => (draft.p2Name = e.target.value);
+
+  dialog.querySelectorAll("[data-rc-first]").forEach((btn) => {
+    btn.onclick = () => {
+      draft.firstSide = btn.dataset.rcFirst;
+      dialog
+        .querySelectorAll("[data-rc-first]")
+        .forEach((b) => b.classList.toggle("active", b === btn));
+    };
+  });
+  dialog.querySelectorAll("[data-rc-timer]").forEach((btn) => {
+    btn.onclick = () => {
+      draft.turnTime = Number(btn.dataset.rcTimer);
+      dialog
+        .querySelectorAll("[data-rc-timer]")
+        .forEach((b) => b.classList.toggle("active", b === btn));
+      const wrap = $("rc-timeout-wrap");
+      if (wrap) wrap.hidden = draft.turnTime <= 0;
+      updateSummary();
+    };
+  });
+  dialog.querySelectorAll("[data-rc-timeout]").forEach((btn) => {
+    btn.onclick = () => {
+      draft.timeoutMode = btn.dataset.rcTimeout;
+      dialog
+        .querySelectorAll("[data-rc-timeout]")
+        .forEach((b) => b.classList.toggle("active", b === btn));
+    };
+  });
+  if ($("rc-block2")) {
+    $("rc-block2").onchange = (e) => {
+      draft.blockTwoEnds = e.target.checked;
+      updateSummary();
+    };
+  }
+  if ($("rc-undo")) {
+    $("rc-undo").onchange = (e) => {
+      draft.allowUndo = e.target.checked;
+    };
+  }
+  dialog.querySelectorAll("[data-rc-theme]").forEach((btn) => {
+    btn.onclick = () => {
+      draft.theme = btn.dataset.rcTheme;
+      dialog
+        .querySelectorAll("[data-rc-theme]")
+        .forEach((b) => b.classList.toggle("active", b === btn));
+      updateSummary();
+    };
+  });
+  dialog.querySelectorAll("[data-rc-starget]").forEach((btn) => {
+    btn.onclick = () => {
+      draft.skinTarget = btn.dataset.rcStarget;
+      const scroll = dialog.scrollTop;
+      const wasOpen = $("room-config")?.open ?? true;
+      rerender(wasOpen);
+      dialog.scrollTop = scroll;
+    };
+  });
+  dialog.querySelectorAll("[data-rc-skin]").forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.rcSkin;
+      if (draft.skinTarget === "x") draft.skinX = id;
+      else if (draft.skinTarget === "o") draft.skinO = id;
+      else {
+        draft.skinX = id;
+        draft.skinO = id;
+      }
+      dialog
+        .querySelectorAll("[data-rc-skin]")
+        .forEach((b) => b.classList.toggle("active", b === btn));
+      updateSummary();
+    };
+  });
+}
+
+function buildPrefsFromDraft(draft) {
+  return {
+    turnTime: VALID_TIMERS.includes(draft.turnTime) ? draft.turnTime : 0,
+    timeoutMode: draft.timeoutMode === "auto" ? "auto" : "lose",
+    blockTwoEnds: !!draft.blockTwoEnds,
+    allowUndo: draft.allowUndo !== false,
+    firstSide: draft.firstSide || "x",
+    theme: draft.theme || "",
+    skinX: draft.skinX || "",
+    skinO: draft.skinO || "",
+    p1Name: draft.p1Name?.trim() || "",
+    p2Name: draft.p2Name?.trim() || "",
+  };
+}
+
+// ---------- Turn Timer Engine ----------
+function stopTurnTimer() {
+  clearInterval(turnInterval);
+  turnInterval = 0;
+  turnKey = "";
+  lastTickSec = -1;
+  $("t1").hidden = true;
+  $("t2").hidden = true;
+  $("turn-progress").hidden = true;
+}
+
+function updateTurnTimerUI(g, state) {
+  const sec = g?.prefs?.turnTime || 0;
+  if (!sec || !g.ready || g.closed || g.lost || g.timeoutWinner || state.result) {
+    stopTurnTimer();
+    return;
+  }
+  const keyNow = `${g.round || 0}:${g.moves.length}`;
+  if (turnKey !== keyNow) {
+    turnKey = keyNow;
+    turnDeadline = performance.now() + sec * 1000;
+    lastTickSec = sec;
+  }
+  const renderClock = () => {
+    if (!game || game !== g) return stopTurnTimer();
+    const curState = analyze(g.moves, {
+      blockTwoEnds: !!g.prefs?.blockTwoEnds,
+    });
+    if (
+      !g.ready ||
+      g.closed ||
+      g.lost ||
+      g.timeoutWinner ||
+      curState.result
+    ) {
+      return stopTurnTimer();
+    }
+    const leftMs = Math.max(0, turnDeadline - performance.now());
+    const leftSec = Math.ceil(leftMs / 1000);
+    const frac = Math.max(0, Math.min(1, leftMs / (sec * 1000)));
+    const active = curState.turn;
+    const tActive = $(active === 1 ? "t1" : "t2");
+    const tIdle = $(active === 1 ? "t2" : "t1");
+    tIdle.hidden = true;
+    tActive.hidden = false;
+    tActive.textContent = leftSec + "s";
+    tActive.classList.toggle("warn", leftSec <= 8 && leftSec > 5);
+    tActive.classList.toggle("danger", leftSec <= 5);
+
+    const bar = $("turn-progress");
+    bar.hidden = false;
+    const fill = bar.firstElementChild;
+    fill.style.transform = `scaleX(${frac})`;
+    bar.classList.toggle("warn", leftSec <= 8 && leftSec > 5);
+    bar.classList.toggle("danger", leftSec <= 5);
+
+    if (leftSec <= 5 && leftSec > 0 && leftSec !== lastTickSec) {
+      lastTickSec = leftSec;
+      tickBeep(leftSec <= 2);
+    }
+
+    if (leftMs <= 0) {
+      stopTurnTimer();
+      handleTurnTimeout(g, curState);
+    }
+  };
+  renderClock();
+  if (!turnInterval) {
+    turnInterval = setInterval(renderClock, 100);
+  }
+}
+
+function handleTurnTimeout(g, state) {
+  if (game !== g || g.closed || state.result || g.timeoutWinner) return;
+  const mode = g.prefs?.timeoutMode || "lose";
+  if (mode === "auto") {
+    if (allowed(g, state)) {
+      const autoCell = quickBot(g.moves);
+      if (autoCell) {
+        toast(t("autoMoveToast"));
+        move(autoCell);
+      }
+    }
+    return;
+  }
+  // Lose immediately on timeout!
+  cancelBot();
+  cancelPending();
+  g.timeoutWinner = state.turn === 1 ? 2 : 1;
+  g.timedOut = true;
+  paint();
+}
 
 let resultTimer;
 let botBusy = false;
@@ -804,6 +1189,26 @@ function computeBotMove(moves, level) {
   });
 }
 
+function triggerBotTurn(g) {
+  const opts = { blockTwoEnds: !!g.prefs?.blockTwoEnds };
+  if (g.mode !== "bot" || g.closed || g.timeoutWinner) return;
+  const st = analyze(g.moves, opts);
+  if (st.result || st.turn === g.seat) return;
+  computeBotMove([...g.moves], g.level).then((choice) => {
+    if (
+      !choice ||
+      g !== game ||
+      g.timeoutWinner ||
+      analyze(g.moves, opts).result
+    )
+      return;
+    const botSide = st.turn;
+    g.moves.push(choice);
+    beep(botSide === 1 ? 710 : 510, botSide, botSide === 1 ? skinX : skinO);
+    paint();
+  });
+}
+
 function clearEnd() {
   clearTimeout(resultTimer);
   stopMusic();
@@ -826,12 +1231,13 @@ function showEnd(g, first) {
     g,
     result: g.checked,
     win,
+    timeout: !!g.timedOut,
     popup,
     icons,
     play: () => {
       stopMusic();
       if (g.room) send(g, "again");
-      else offline(g.mode, g.level);
+      else offline(g.mode, g.level, g.prefs);
     },
     leave: () => exitGame(g),
     music: playMusic,
@@ -849,6 +1255,7 @@ function showEnd(g, first) {
 function allowed(g, state) {
   return (
     !g.result &&
+    !g.timeoutWinner &&
     !state.result &&
     !g.lost &&
     !g.busy &&
@@ -860,18 +1267,20 @@ function allowed(g, state) {
 
 function paint(reset = false) {
   const g = game;
-  const { moves, mode, room, seat } = g;
-  const state = analyze(moves);
+  const { moves, mode, room, seat, prefs = {} } = g;
+  const state = analyze(moves, { blockTwoEnds: !!prefs.blockTwoEnds });
   const { turn, last } = state;
-  const result = state.result || g.result || 0;
+  const result = state.result || g.timeoutWinner || g.result || 0;
   const online = mode === "online";
   const lvl = g.mode === "bot" ? levelById(g.level) : null;
   const lvlName = lvl ? levelLabel(lvl).name : "";
   const names =
     mode === "local"
-      ? [t("player1"), t("player2")]
+      ? [prefs.p1Name || t("player1"), prefs.p2Name || t("player2")]
       : mode === "bot"
-        ? [t("you"), t("botName", { level: lvlName })]
+        ? seat === 1
+          ? [t("you"), t("botName", { level: lvlName })]
+          : [t("botName", { level: lvlName }), t("you")]
         : seat === 1
           ? [t("you"), g.ready ? t("opponent") : t("waitingFriend")]
           : [t("opponent"), t("you")];
@@ -880,12 +1289,12 @@ function paint(reset = false) {
     : mode === "bot"
       ? t("matchBotTitle", { level: lvlName })
       : t("matchLocalTitle");
-  $("undo").hidden = online;
+  $("undo").hidden = online || prefs.allowUndo === false;
   $("undo").disabled = !moves.length || !!result;
   $("copy").hidden = !online;
   for (const n of [1, 2]) {
     const p = $("p" + n);
-    p.lastElementChild.textContent = names[n - 1];
+    p.querySelector("span:not(.mark)").textContent = names[n - 1];
     p.classList.toggle(
       "active",
       g.ready && !g.closed && (result || turn) === n,
@@ -902,14 +1311,17 @@ function paint(reset = false) {
   $("again").textContent = t("playAgain");
   if (result && !g.checked && !g.busy && !g.closed) {
     g.checked = result;
+    stopTurnTimer();
     clearTimeout(resultTimer);
-    resultTimer = setTimeout(() => showEnd(g, true), 680);
+    resultTimer = setTimeout(() => showEnd(g, true), g.timedOut ? 180 : 720);
   }
   if (!result && g.checked) {
     g.checked = 0;
     clearEnd();
   }
   refreshResult(g);
+  updateTurnTimerUI(g, state);
+
   let status;
   if (g.closed) status = t("roomClosed");
   else if (g.lost) status = t("disconnected");
@@ -918,7 +1330,8 @@ function paint(reset = false) {
     status =
       result === 3
         ? t("draw")
-        : t("winMark", { mark: result === 1 ? "X" : "O" });
+        : t("winMark", { mark: result === 1 ? "X" : "O" }) +
+          (g.timedOut ? " · " + t("resultTimeoutTag") : "");
   else if (mode === "local")
     status = t("turnOf", { mark: turn === 1 ? "X" : "O" });
   else if (turn === seat) status = t("yourTurn");
@@ -937,55 +1350,96 @@ function paint(reset = false) {
 function start(g) {
   clearEnd();
   cancelBot();
+  stopTurnTimer();
+  clearBoardFX();
   dialog.close();
+  g.prefs = g.prefs || {};
   game = g;
+  // Apply optional room-specific Theme & Skins without overwriting global defaults!
+  renderTheme(g.prefs.theme || globalTheme);
+  renderSkins(g.prefs.skinX || globalSkinX, g.prefs.skinO || globalSkinO);
   $("menu").hidden = true;
   $("match").hidden = false;
   revealView($("match"));
   paint(true);
   if (g.room) {
     store.set("seat:" + g.room, g.token);
-    history.replaceState(null, "", "?room=" + g.room);
+    history.replaceState(null, "", inviteUrlFor(g.room, g.prefs));
     watcher = watch(g, () => sync(g));
     if (!g.ready) invite();
+  } else if (g.mode === "bot" && g.seat === 2) {
+    triggerBotTurn(g);
   }
 }
 
-function offline(mode, level = botLevel) {
+function offline(mode, level = botLevel, prefs = {}) {
+  let seat = 0;
+  if (mode === "bot") {
+    const fs = prefs.firstSide || "x";
+    seat = fs === "o" ? 2 : fs === "random" ? (Math.random() < 0.5 ? 1 : 2) : 1;
+  }
   start({
     mode,
     level: mode === "bot" ? levelById(level).id : null,
     moves: [],
-    seat: mode === "bot" ? 1 : 0,
+    seat,
     ready: true,
+    prefs: { ...prefs },
   });
 }
 
-function botMenu() {
+function botMenu(configOpen = false) {
   const cards = LEVELS.map((l) => {
     const lbl = levelLabel(l);
     return `<button type="button" class="level-card ${l.tone}${l.id === botLevel ? " selected" : ""}" data-bot-level="${l.id}">
       <span class="level-icon">${l.badge}</span>
       <span class="level-info"><strong>${lbl.name}</strong><span>${lbl.desc}</span></span>
-      <i data-lucide="arrow-right"></i>
+      <i data-lucide="check" class="level-check"></i>
     </button>`;
   }).join("");
-  popup(t("botPickerTitle"), `<div class="levels">${cards}</div>`);
+  popup(
+    t("botPickerTitle"),
+    `<div class="room-setup">
+      <div class="levels">${cards}</div>
+      ${renderRoomConfigHTML("bot", roomDraft, !configOpen)}
+      <button type="button" class="primary setup-start" id="start-match"><i data-lucide="play"></i>${t("startMatchBtn")}</button>
+    </div>`,
+  );
   icons();
   dialog.querySelectorAll("[data-bot-level]").forEach((btn) => {
     btn.onclick = () => {
       botLevel = btn.dataset.botLevel;
       store.set("botLevel", botLevel);
-      offline("bot", botLevel);
+      dialog
+        .querySelectorAll("[data-bot-level]")
+        .forEach((b) => b.classList.toggle("selected", b === btn));
     };
   });
+  bindRoomConfig(roomDraft, (open) => botMenu(open));
+  $("start-match").onclick = () =>
+    offline("bot", botLevel, buildPrefsFromDraft(roomDraft));
 }
-$("bot").onclick = botMenu;
-$("local").onclick = () => offline("local");
+
+function localMenu(configOpen = true) {
+  popup(
+    t("localSetupTitle"),
+    `<div class="room-setup">
+      ${renderRoomConfigHTML("local", roomDraft, !configOpen)}
+      <button type="button" class="primary setup-start" id="start-match"><i data-lucide="play"></i>${t("startMatchBtn")}</button>
+    </div>`,
+  );
+  icons();
+  bindRoomConfig(roomDraft, (open) => localMenu(open));
+  $("start-match").onclick = () =>
+    offline("local", null, buildPrefsFromDraft(roomDraft));
+}
+
+$("bot").onclick = () => botMenu(false);
+$("local").onclick = () => localMenu(true);
 
 function move(i) {
   const g = game,
-    state = analyze(g.moves);
+    state = analyze(g.moves, { blockTwoEnds: !!g.prefs?.blockTwoEnds });
   if (!allowed(g, state) || state.board.has(i)) return;
   beep(
     state.turn === 1 ? 710 : 510,
@@ -999,22 +1453,34 @@ function move(i) {
   }
   g.moves.push(i);
   paint();
-  if (g.mode === "bot" && !analyze(g.moves).result) {
-    computeBotMove([...g.moves], g.level).then((choice) => {
-      if (!choice || g !== game || analyze(g.moves).result) return;
-      g.moves.push(choice);
-      beep(510, 2, skinO);
-      paint();
-    });
+  if (
+    g.mode === "bot" &&
+    !analyze(g.moves, { blockTwoEnds: !!g.prefs?.blockTwoEnds }).result
+  ) {
+    triggerBotTurn(g);
   }
 }
 
 $("undo").onclick = () => {
+  if (!game || game.prefs?.allowUndo === false) return;
   cancelBot();
   const m = game.moves;
-  m.splice(-(game.mode === "bot" && m.length % 2 === 0 ? 2 : 1));
+  if (game.mode === "bot") {
+    const botMovedLast =
+      (game.seat === 1 && m.length % 2 === 0) ||
+      (game.seat === 2 && m.length % 2 === 1);
+    m.splice(-(botMovedLast && m.length >= 2 ? 2 : 1));
+    if (game.seat === 2 && m.length === 0) {
+      paint();
+      triggerBotTurn(game);
+      return;
+    }
+  } else {
+    m.splice(-1);
+  }
   paint();
 };
+
 $("again").onclick = () => {
   clearTimeout(resultTimer);
   showEnd(game, false);
@@ -1024,10 +1490,15 @@ function home() {
   cancelPending();
   clearEnd();
   cancelBot();
+  stopTurnTimer();
+  clearBoardFX();
   watcher?.close();
   watcher = null;
   game = null;
   dialog.close();
+  // Restore user's global Theme & Skins after leaving a customized room!
+  renderTheme(globalTheme);
+  renderSkins(globalSkinX, globalSkinO);
   $("menu").hidden = false;
   $("match").hidden = true;
   revealView($("menu"));
@@ -1038,7 +1509,11 @@ function back() {
   if (
     !game ||
     game.closed ||
-    (!game.room && (!game.moves.length || analyze(game.moves).result))
+    (!game.room &&
+      (!game.moves.length ||
+        game.timeoutWinner ||
+        analyze(game.moves, { blockTwoEnds: !!game.prefs?.blockTwoEnds })
+          .result))
   )
     return home();
   if (game.checked) {
@@ -1065,6 +1540,7 @@ async function exitGame(g) {
   if (!g || g.leaving) return;
   g.leaving = true;
   stopMusic();
+  stopTurnTimer();
   if (g.room && !g.closed) {
     const action = $("exit") || $("return");
     if (action) action.disabled = true;
@@ -1079,23 +1555,30 @@ async function exitGame(g) {
 }
 $("brand").onclick = $("back").onclick = back;
 
-function onlineMenu(code = "") {
+function onlineMenu(code = "", configOpen = false) {
   popup(
     t("onlineTitle"),
-    `<button class="primary" id="new">${t("createRoom")}</button><div class="sep">${t("orSep")}</div><form id="join"><input id="code" aria-label="${t("roomCodeAria")}" placeholder="${t("roomCodePlaceholder")}" maxlength="6" minlength="6" required autocomplete="off" spellcheck="false"><button class="secondary">${t("joinRoom")}</button></form>`,
+    `<div class="room-setup">
+      ${renderRoomConfigHTML("online", roomDraft, !configOpen)}
+      <button class="primary" id="new">${t("createRoom")}</button>
+      <div class="sep">${t("orSep")}</div>
+      <form id="join"><input id="code" aria-label="${t("roomCodeAria")}" placeholder="${t("roomCodePlaceholder")}" maxlength="6" minlength="6" required autocomplete="off" spellcheck="false"><button class="secondary">${t("joinRoom")}</button></form>
+    </div>`,
   );
+  icons();
+  bindRoomConfig(roomDraft, (open) => onlineMenu($("code")?.value || code, open));
   $("code").value = code;
   $("code").oninput = (e) =>
     (e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""));
-  $("new").onclick = () => enter();
+  $("new").onclick = () => enter(undefined, buildPrefsFromDraft(roomDraft));
   $("join").onsubmit = (e) => {
     e.preventDefault();
     enter($("code").value.toUpperCase());
   };
 }
-$("online").onclick = () => onlineMenu();
+$("online").onclick = () => onlineMenu("", false);
 
-async function enter(room) {
+async function enter(room, customPrefs) {
   if (loading) return;
   if (!navigator.onLine) return toast(t("needNetwork"));
   loading = true;
@@ -1107,7 +1590,8 @@ async function enter(room) {
   try {
     const token = (room && store.get("seat:" + room)) || crypto.randomUUID();
     const data = await rpc(room ? "join" : "create", token, room);
-    start({ ...data, token, mode: "online" });
+    const prefs = customPrefs || parseRoomParams(location.search);
+    start({ ...data, token, mode: "online", prefs });
   } catch (e) {
     toast(
       {
@@ -1122,12 +1606,37 @@ async function enter(room) {
   }
 }
 
-function inviteUrlFor(code) {
-  return location.origin + location.pathname + "?room=" + code;
+function inviteUrlFor(code, prefs = {}) {
+  const qs = new URLSearchParams();
+  qs.set("room", code);
+  if (prefs.turnTime > 0) qs.set("tm", String(prefs.turnTime));
+  if (prefs.turnTime > 0 && prefs.timeoutMode === "auto") qs.set("to", "auto");
+  if (prefs.blockTwoEnds) qs.set("b2", "1");
+  if (prefs.theme) qs.set("th", prefs.theme);
+  if (prefs.skinX) qs.set("sx", prefs.skinX);
+  if (prefs.skinO) qs.set("so", prefs.skinO);
+  return location.origin + location.pathname + "?" + qs.toString();
+}
+
+function parseRoomParams(search) {
+  const qs = new URLSearchParams(search);
+  const tm = Number(qs.get("tm") || 0);
+  const th = qs.get("th");
+  const sx = qs.get("sx");
+  const so = qs.get("so");
+  return {
+    turnTime: VALID_TIMERS.includes(tm) ? tm : 0,
+    timeoutMode: qs.get("to") === "auto" ? "auto" : "lose",
+    blockTwoEnds: qs.get("b2") === "1",
+    allowUndo: false,
+    theme: th && THEMES.some((x) => x.id === th) ? th : "",
+    skinX: sx && SKINS.some((x) => x.id === sx) ? sx : "",
+    skinO: so && SKINS.some((x) => x.id === so) ? so : "",
+  };
 }
 
 async function share() {
-  const url = game?.room ? inviteUrlFor(game.room) : location.href;
+  const url = game?.room ? inviteUrlFor(game.room, game.prefs) : location.href;
   try {
     await navigator.clipboard.writeText(url);
     const btn = $("share");
@@ -1163,19 +1672,29 @@ async function nativeShare() {
     await navigator.share({
       title: t("docTitle"),
       text: t("shareInviteText", { code: game.room }),
-      url: inviteUrlFor(game.room),
+      url: inviteUrlFor(game.room, game.prefs),
     });
   } catch {}
 }
 
 async function invite() {
   if (!game?.room) return;
-  const url = inviteUrlFor(game.room);
+  const prefs = game.prefs || {};
+  const url = inviteUrlFor(game.room, prefs);
+  const badges = [];
+  if (prefs.turnTime > 0)
+    badges.push(
+      `⏱ ${t("badgeTimer", { s: prefs.turnTime })} · ${prefs.timeoutMode === "auto" ? t("badgeAutoMove") : t("badgeLoseTime")}`,
+    );
+  if (prefs.blockTwoEnds) badges.push(`🛡 ${t("badgeBlockTwo")}`);
+  if (prefs.theme) badges.push(`🎨 ${themeLabel(themeById(prefs.theme)).name}`);
+
   popup(
     t("inviteTitle"),
     `<div class="invite-panel">
       <div class="qr-card" id="invite-qr" aria-label="QR Code"></div>
       <p class="qr-hint">${t("inviteQrHint")}</p>
+      ${badges.length ? `<div class="invite-badges">${badges.map((b) => `<span>${b}</span>`).join("")}</div>` : ""}
       <div class="code-box">
         <span>${t("roomCodeLabel")}</span>
         <strong id="roomcode">${game.room}</strong>
@@ -1223,6 +1742,10 @@ function apply(g, data) {
     haptic(8);
   }
   const newRound = g.round !== data.round;
+  if (newRound) {
+    g.timeoutWinner = 0;
+    g.timedOut = false;
+  }
   Object.assign(g, data, { lost: false });
   if (changed) paint(newRound);
 }
@@ -1230,6 +1753,7 @@ function apply(g, data) {
 function closed(g) {
   if (game !== g || g.closed) return;
   g.closed = true;
+  stopTurnTimer();
   watcher.close();
   if (!$("finish")) dialog.close();
   paint();
@@ -1289,8 +1813,9 @@ async function send(g, action, cell) {
 
 const room = new URLSearchParams(location.search).get("room")?.toUpperCase();
 if (/^[A-Z0-9]{6}$/.test(room)) {
-  onlineMenu(room);
-  enter(room);
+  const urlPrefs = parseRoomParams(location.search);
+  onlineMenu(room, false);
+  enter(room, urlPrefs);
 }
 if (import.meta.env.PROD && "serviceWorker" in navigator)
   navigator.serviceWorker.register("/sw.js").catch(() => {});
