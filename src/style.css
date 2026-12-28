@@ -344,18 +344,24 @@ input#code::placeholder {
 }
 #toast {
   position: fixed;
+  z-index: 40;
   bottom: max(20px, env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   background: var(--ink);
-  padding: 14px 20px;
+  padding: 12px 18px;
   border-radius: 16px;
   color: white;
-  font-size: 14px;
+  font-size: 13.5px;
+  font-weight: 700;
   max-width: 90%;
   text-align: center;
   pointer-events: none;
   width: max-content;
+  box-shadow: 0 10px 28px rgba(10, 22, 46, 0.35);
+}
+body:has(#match:not([hidden])) #toast {
+  bottom: max(76px, calc(env(safe-area-inset-bottom) + 70px));
 }
 #toast:empty,
 #error:empty {
@@ -2898,4 +2904,563 @@ dialog:has(.room-setup) #popup h2 {
   .rc-names {
     grid-template-columns: 1fr;
   }
+}
+
+/* ---------- Home Quick Pills (Puzzles & Stats) ---------- */
+.quick-links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: clamp(10px, 2dvh, 18px);
+}
+.quick-pill {
+  height: 38px;
+  padding: 0 15px;
+  border-radius: 99px;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #18345e;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 3px 0 rgba(22, 56, 110, 0.22),
+    0 8px 18px rgba(12, 36, 78, 0.18);
+  white-space: nowrap;
+}
+.quick-pill svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.4;
+  color: #2679f5;
+}
+.quick-pill em {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: #e6f2ff;
+  color: #1b5fd1;
+}
+html[data-theme="rain"] .quick-pill,
+html[data-theme="arcane"] .quick-pill {
+  background: rgba(24, 38, 72, 0.88);
+  border-color: rgba(147, 197, 253, 0.35);
+  color: #f0f9ff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 3px 0 rgba(4, 10, 24, 0.7);
+}
+html[data-theme="rain"] .quick-pill svg {
+  color: #38bdf8;
+}
+html[data-theme="arcane"] .quick-pill svg {
+  color: #fde047;
+}
+html[data-theme="rain"] .quick-pill em,
+html[data-theme="arcane"] .quick-pill em {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fde68a;
+}
+@media (hover: hover) {
+  .quick-pill:hover {
+    transform: translateY(-2px);
+  }
+}
+@media (max-width: 740px) {
+  #menu {
+    padding: 8px 0 16px;
+  }
+  .hero {
+    width: min(88%, 42dvh);
+  }
+  h1 {
+    font-size: clamp(44px, 8dvh, 68px);
+    margin: 4px 0 clamp(14px, 3dvh, 28px);
+  }
+  .modes {
+    gap: clamp(9px, 1.8dvh, 16px);
+  }
+  .quick-links {
+    margin-top: 10px;
+    gap: 8px;
+  }
+  .quick-pill {
+    height: 34px;
+    padding: 0 12px;
+    font-size: 12.5px;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  #menu {
+    grid-template-rows: auto auto auto;
+    padding: 6px 0 8px;
+  }
+  .hero {
+    max-height: 150px;
+    width: auto;
+  }
+  h1 {
+    font-size: 44px;
+    margin: 2px 0 0;
+  }
+  .modes {
+    grid-area: 1 / 2 / 3 / 3;
+    gap: 10px;
+  }
+  .quick-links {
+    grid-area: 3 / 1 / 4 / 3;
+    margin-top: 8px;
+  }
+  .quick-pill {
+    height: 32px;
+    font-size: 12px;
+  }
+}
+
+/* ---------- 15x15 Bounded Board Walls, Tactical Hint & Replay Move Numbers ---------- */
+#board button.cell.oob {
+  background: rgba(15, 28, 52, 0.24) !important;
+  border-color: transparent !important;
+  cursor: default;
+}
+html[data-theme="rain"] #board button.cell.oob,
+html[data-theme="arcane"] #board button.cell.oob {
+  background: rgba(2, 6, 18, 0.62) !important;
+}
+#board button.cell.b-left {
+  box-shadow: inset 2.5px 0 0 rgba(30, 64, 118, 0.55);
+}
+#board button.cell.b-right {
+  border-right: 2.5px solid rgba(30, 64, 118, 0.55);
+}
+#board button.cell.b-top {
+  box-shadow: inset 0 2.5px 0 rgba(30, 64, 118, 0.55);
+}
+#board button.cell.b-bottom {
+  border-bottom: 2.5px solid rgba(30, 64, 118, 0.55);
+}
+html[data-theme="rain"] #board button.cell.b-right,
+html[data-theme="rain"] #board button.cell.b-bottom {
+  border-color: rgba(56, 189, 248, 0.72);
+}
+html[data-theme="arcane"] #board button.cell.b-right,
+html[data-theme="arcane"] #board button.cell.b-bottom {
+  border-color: rgba(250, 204, 21, 0.72);
+}
+#board button.cell.hint-cell {
+  background: rgba(250, 204, 21, 0.26) !important;
+  box-shadow: inset 0 0 0 2.5px #f59e0b;
+  z-index: 2;
+  animation: hint-ring 1s ease-in-out infinite alternate;
+}
+#board button.cell.hint-cell::after {
+  content: "";
+  width: 34%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fef08a 30%, #f59e0b 100%);
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.75);
+  pointer-events: none;
+}
+@keyframes hint-ring {
+  from {
+    box-shadow: inset 0 0 0 2px #f59e0b;
+  }
+  to {
+    box-shadow:
+      inset 0 0 0 3px #facc15,
+      inset 0 0 12px rgba(250, 204, 21, 0.55);
+  }
+}
+.move-num {
+  position: absolute;
+  bottom: 1px;
+  right: 2px;
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #ffffff;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* ---------- Live Series Score Pill ---------- */
+.p-score {
+  font-style: normal;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #e6f2ff;
+  color: #1b5fd1;
+  flex-shrink: 0;
+}
+#p2 .p-score {
+  background: #ffecee;
+  color: #d9364a;
+}
+
+/* ---------- Post-Match Step-by-Step Replay Controls ---------- */
+.replay-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.replay-group .small {
+  height: 34px;
+  min-width: 32px;
+  border-radius: 10px;
+}
+.replay-group .small svg {
+  width: 16px;
+}
+#rep-pos {
+  font-size: 12px;
+  font-weight: 800;
+  min-width: 44px;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.94);
+  color: #182e55;
+  border: 1.5px solid #d5e6f8;
+  box-shadow: 0 2px 8px rgba(15, 34, 70, 0.12);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 360px) {
+  .replay-group .small {
+    min-width: 28px;
+  }
+  #rep-pos {
+    min-width: 38px;
+    padding: 0 6px;
+  }
+}
+#bar-normal:has(#replay-group:not([hidden])) #locate,
+#bar-normal:has(#replay-group:not([hidden])) #status,
+#bar-normal:has(#replay-group:not([hidden])) .zoom-group {
+  display: none;
+}
+
+/* ---------- Online Quick Emotes Tray & Floating Bubbles ---------- */
+#emote-tray {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: flex;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1.5px solid #cfe3fb;
+  box-shadow: 0 12px 28px rgba(15, 36, 74, 0.28);
+  max-width: calc(100% - 16px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#emote-tray::-webkit-scrollbar {
+  display: none;
+}
+.emote-opt {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 5px 8px;
+  border-radius: 11px;
+  background: #f4f8fd;
+  color: #182e55;
+}
+.emote-opt span {
+  font-size: 19px;
+  line-height: 1.1;
+}
+.emote-opt small {
+  font-size: 10px;
+  font-weight: 800;
+  color: #516f94;
+}
+@media (hover: hover) {
+  .emote-opt:hover {
+    background: #e3f0ff;
+    transform: translateY(-2px);
+  }
+}
+#emote-float {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 14;
+  overflow: hidden;
+}
+.emote-bubble {
+  position: absolute;
+  top: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 2px solid #93c5fd;
+  box-shadow: 0 8px 22px rgba(15, 34, 70, 0.28);
+  color: #182e55;
+  font-size: 13px;
+  font-weight: 800;
+  animation: emote-rise 2.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.emote-bubble.from-left {
+  left: 14px;
+}
+.emote-bubble.from-right {
+  right: 14px;
+  border-color: #fda4af;
+}
+.emote-bubble .mark.custom {
+  width: 24px;
+  height: 24px;
+}
+.emote-bubble b {
+  font-size: 18px;
+  line-height: 1;
+}
+@keyframes emote-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.75);
+  }
+  14% {
+    opacity: 1;
+    transform: translateY(0) scale(1.06);
+  }
+  24% {
+    transform: translateY(0) scale(1);
+  }
+  80% {
+    opacity: 1;
+    transform: translateY(-8px);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-26px) scale(0.92);
+  }
+}
+
+/* ---------- Tactical Puzzles & Stats Modals ---------- */
+dialog:has(.puzzles-modal),
+dialog:has(.stats-modal) {
+  width: min(94vw, 480px);
+  max-height: 86dvh;
+  padding: 22px 20px 20px;
+  background: #f7faff;
+  color: #182e55;
+}
+dialog:has(.puzzles-modal) #popup h2,
+dialog:has(.stats-modal) #popup h2 {
+  font-size: 24px;
+  margin-bottom: 14px;
+}
+.puzzles-modal,
+.stats-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pz-bar-wrap {
+  background: #ffffff;
+  border: 1.5px solid #e1edf9;
+  border-radius: 14px;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.pz-bar-top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: #4f6b8f;
+}
+.pz-bar-top strong {
+  color: #1b5fd1;
+}
+.pz-bar {
+  height: 8px;
+  border-radius: 99px;
+  background: #e5effa;
+  overflow: hidden;
+}
+.pz-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #38bdf8, #2679f5);
+  transition: width 0.35s ease;
+}
+.pz-sub {
+  margin: -4px 0 0;
+  font-size: 13px;
+  color: #5b789f;
+}
+.pz-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pz-head {
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #537096;
+}
+.pz-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pz-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 13px;
+  border-radius: 15px;
+  background: #ffffff;
+  border: 1.5px solid #dce9f7;
+  text-align: left;
+  color: #182e55;
+}
+.pz-card.solved {
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+.pz-num {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  font-size: 13.5px;
+  font-weight: 800;
+  background: #eaf4ff;
+  color: #1b5fd1;
+}
+.pz-card.solved .pz-num {
+  background: #22c55e;
+  color: #ffffff;
+}
+.pz-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.pz-info strong {
+  font-size: 14px;
+  font-weight: 800;
+}
+.pz-info small {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #5f7a9c;
+}
+.pz-badge {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 8px;
+  border-radius: 99px;
+  background: #f1f6fc;
+  color: #466389;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.st-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+.st-kpi {
+  background: #ffffff;
+  border: 1.5px solid #e1edf9;
+  border-radius: 16px;
+  padding: 13px 12px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.st-kpi strong {
+  font: 800 24px/1.1 var(--label);
+  color: #182e55;
+}
+.st-kpi span {
+  font-size: 12px;
+  font-weight: 700;
+  color: #5b789f;
+}
+.st-badges {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.st-badge {
+  background: #ffffff;
+  border: 1.5px solid #dce8f5;
+  border-radius: 13px;
+  padding: 10px 6px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  opacity: 0.52;
+}
+.st-badge.unlocked {
+  opacity: 1;
+  border-color: #fbbf24;
+  background: linear-gradient(180deg, #fffdf0, #fef3c7);
+}
+.st-icon {
+  font-size: 20px;
+}
+.st-badge strong {
+  font-size: 11px;
+  font-weight: 800;
+  color: #182e55;
+}
+.st-badge em {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #b45309;
+}
+.st-reset {
+  height: 42px;
+  gap: 7px;
+  font-size: 13.5px;
 }

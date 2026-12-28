@@ -74,6 +74,14 @@
             ><strong>Hai người</strong><i data-lucide="arrow-right"></i>
           </button>
         </div>
+        <div class="quick-links">
+          <button type="button" class="quick-pill" id="puzzles-btn">
+            <i data-lucide="target"></i><span>Giải thế cờ</span><em id="puzzle-progress">0/12</em>
+          </button>
+          <button type="button" class="quick-pill" id="stats-btn">
+            <i data-lucide="trophy"></i><span>Thành tích</span>
+          </button>
+        </div>
       </section>
       <section id="match" hidden>
         <div class="match-top">
@@ -106,6 +114,12 @@
             >
               <i data-lucide="settings"></i>
             </button>
+            <button class="small" id="hint" aria-label="Gợi ý nước đi" title="Gợi ý nước đi" hidden>
+              <i data-lucide="lightbulb"></i>
+            </button>
+            <button class="small" id="emote-btn" aria-label="Biểu cảm" title="Biểu cảm" hidden>
+              <i data-lucide="smile"></i>
+            </button>
             <button class="small" id="undo" aria-label="Đi lại" title="Đi lại">
               <i data-lucide="undo-2"></i>
             </button>
@@ -121,15 +135,17 @@
         </div>
         <div class="players">
           <div id="p1">
-            <span class="mark x"></span><span></span><em class="p-timer" id="t1" hidden></em>
+            <span class="mark x"></span><span></span><i class="p-score" id="s1" hidden>0</i><em class="p-timer" id="t1" hidden></em>
           </div>
           <b>VS</b>
           <div id="p2">
-            <span class="mark o"></span><span></span><em class="p-timer" id="t2" hidden></em>
+            <span class="mark o"></span><span></span><i class="p-score" id="s2" hidden>0</i><em class="p-timer" id="t2" hidden></em>
           </div>
         </div>
         <div id="frame">
           <div id="turn-progress" hidden><span></span></div>
+          <div id="emote-tray" hidden></div>
+          <div id="emote-float" aria-hidden="true"></div>
           <div id="board" aria-label="Bàn cờ, kéo để di chuyển"></div>
         </div>
         <div class="bottom">
@@ -160,6 +176,13 @@
               >
                 <i data-lucide="zoom-in"></i>
               </button>
+            </div>
+            <div class="replay-group" id="replay-group" hidden>
+              <button class="small" id="rep-start" aria-label="Đầu ván" title="Đầu ván"><i data-lucide="skip-back"></i></button>
+              <button class="small" id="rep-prev" aria-label="Nước trước" title="Nước trước"><i data-lucide="chevron-left"></i></button>
+              <span id="rep-pos">0/0</span>
+              <button class="small" id="rep-next" aria-label="Nước sau" title="Nước sau"><i data-lucide="chevron-right"></i></button>
+              <button class="small" id="rep-end" aria-label="Cuối ván" title="Cuối ván"><i data-lucide="skip-forward"></i></button>
             </div>
             <button id="again" class="primary" hidden>Chơi lại</button>
           </div>

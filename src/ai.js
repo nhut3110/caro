@@ -189,23 +189,31 @@ const ZOBRIST_LO = [new Uint32Array(HASH_MAX), new Uint32Array(HASH_MAX)];
 
 // ---------- Fast Compact Flat Board for Search ----------
 class FastBoard {
-  constructor(moves) {
-    let minX = Infinity,
-      maxX = -Infinity,
-      minY = Infinity,
-      maxY = -Infinity;
+  constructor(moves, limit = 0) {
     const pts = moves.map((m) => coords(m));
-    for (const [x, y] of pts) {
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
+    if (limit > 0) {
+      // Exact bounded board (0..limit-1) surrounded by a 1-cell impassable wall ring (sentinel=3)
+      this.ox = -1;
+      this.oy = -1;
+      this.w = limit + 2;
+      this.h = limit + 2;
+    } else {
+      let minX = Infinity,
+        maxX = -Infinity,
+        minY = Infinity,
+        maxY = -Infinity;
+      for (const [x, y] of pts) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+      const pad = 6;
+      this.ox = minX - pad;
+      this.oy = minY - pad;
+      this.w = maxX - minX + 1 + pad * 2;
+      this.h = maxY - minY + 1 + pad * 2;
     }
-    const pad = 6;
-    this.ox = minX - pad;
-    this.oy = minY - pad;
-    this.w = maxX - minX + 1 + pad * 2;
-    this.h = maxY - minY + 1 + pad * 2;
     this.size = this.w * this.h;
     this.cells = new Uint8Array(this.size);
     this.near = new Uint8Array(this.size); // neighbor count within radius 2
@@ -215,9 +223,23 @@ class FastBoard {
     this.lastIdx = -1;
     this.useHash = this.size <= HASH_MAX;
 
+    if (limit > 0) {
+      for (let x = 0; x < this.w; x++) {
+        this.cells[x] = 3;
+        this.cells[(this.h - 1) * this.w + x] = 3;
+      }
+      for (let y = 0; y < this.h; y++) {
+        this.cells[y * this.w] = 3;
+        this.cells[y * this.w + (this.w - 1)] = 3;
+      }
+    }
+
     for (let i = 0; i < pts.length; i++) {
       const [x, y] = pts[i];
-      const idx = (y - this.oy) * this.w + (x - this.ox);
+      const lx = x - this.ox,
+        ly = y - this.oy;
+      if (lx < 0 || ly < 0 || lx >= this.w || ly >= this.h) continue;
+      const idx = ly * this.w + lx;
       this.place(idx, 1 + (i % 2));
     }
   }
@@ -951,33 +973,42 @@ const CONFIGS = {
   },
 };
 
-export function bestMove(moves, level = "medium") {
-  const { result, turn } = analyze(moves);
+export function bestMove(moves, level = "medium", opts = {}) {
+  const limit = opts?.boardLimit || 0;
+  const { result, turn } = analyze(moves, opts);
   if (result) return null;
 
   const open = openingMove(moves, level);
-  if (open) return open;
+  if (open) {
+    if (!limit) return open;
+    const [ox, oy] = coords(open);
+    if (ox >= 0 && ox < limit && oy >= 0 && oy < limit) return open;
+  }
 
   // Check bounding box span; use sparse solver if stones are wildly far apart
-  let minX = Infinity,
-    maxX = -Infinity,
-    minY = Infinity,
-    maxY = -Infinity;
-  for (const m of moves) {
-    const [x, y] = coords(m);
-    if (x < minX) minX = x;
-    if (x > maxX) maxX = x;
-    if (y < minY) minY = y;
-    if (y > maxY) maxY = y;
-  }
-  if (maxX - minX > 50 || maxY - minY > 50) {
-    return sparseBestMove(moves, turn);
+  if (!limit) {
+    let minX = Infinity,
+      maxX = -Infinity,
+      minY = Infinity,
+      maxY = -Infinity;
+    for (const m of moves) {
+      const [x, y] = coords(m);
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    if (maxX - minX > 50 || maxY - minY > 50) {
+      return sparseBestMove(moves, turn);
+    }
   }
 
-  const fb = new FastBoard(moves);
+  const fb = new FastBoard(moves, limit);
   if (level === "easy") {
-    return fb.toKey(easyMove(fb, turn));
+    const idx = easyMove(fb, turn);
+    return idx >= 0 ? fb.toKey(idx) : null;
   }
   const cfg = CONFIGS[level] ?? CONFIGS.medium;
-  return fb.toKey(searchBest(fb, turn, cfg));
+  const idx = searchBest(fb, turn, cfg);
+  return idx >= 0 ? fb.toKey(idx) : null;
 }

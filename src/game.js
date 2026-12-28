@@ -1,6 +1,11 @@
 export const N = 15;
 export const key = (x, y) => x + "," + y;
 export const coords = (i) => i.split(",").map(Number);
+export const isInBounds = (p, limit = 0) => {
+  if (!limit) return true;
+  const [x, y] = typeof p === "string" ? coords(p) : p;
+  return x >= 0 && x < limit && y >= 0 && y < limit;
+};
 export const axes = [
   [1, 0],
   [0, 1],
@@ -36,17 +41,20 @@ export function analyze(moves, opts = {}) {
   moves.forEach((p, k) => board.set(p, 1 + (k % 2)));
   const last = moves.at(-1),
     line = winning(board, last, !!opts.blockTwoEnds);
+  const limit = opts.boardLimit || 0;
+  const full = limit > 0 && moves.length >= limit * limit;
   return {
     board,
     last,
     line,
     turn: 1 + (moves.length % 2),
-    result: line ? board.get(last) : 0,
+    result: line ? board.get(last) : full ? 3 : 0,
   };
 }
 // Accumulate each occupied five-cell window once, independent of the area between moves.
-export function bot(moves) {
-  const { board, result, last } = analyze(moves);
+export function bot(moves, opts = {}) {
+  const limit = opts.boardLimit || 0;
+  const { board, result, last } = analyze(moves, opts);
   if (result) return null;
   if (!last) return key(7, 7);
   const [lx, ly] = coords(last);
@@ -62,16 +70,23 @@ export function bot(moves) {
         if (seen.has(id)) continue;
         seen.add(id);
         let ours = 0,
-          theirs = 0;
+          theirs = 0,
+          blocked = false;
         const empty = [];
         for (let j = k; j < k + 5; j++) {
-          const pos = offset(x, y, dx, dy, j),
+          const cx = x + j * dx,
+            cy = y + j * dy;
+          if (limit && (cx < 0 || cx >= limit || cy < 0 || cy >= limit)) {
+            blocked = true;
+            break;
+          }
+          const pos = key(cx, cy),
             owner = board.get(pos);
           if (owner === 1) theirs++;
           else if (owner === 2) ours++;
           else empty.push(pos);
         }
-        if (ours && theirs) continue;
+        if (blocked || (ours && theirs)) continue;
         for (const pos of empty) {
           const [cx, cy] = coords(pos);
           const bonus =
@@ -91,5 +106,12 @@ export function bot(moves) {
       choice = p;
       best = s;
     }
+  if (!choice && limit) {
+    for (let y = 0; y < limit; y++)
+      for (let x = 0; x < limit; x++) {
+        const p = key(x, y);
+        if (!board.has(p)) return p;
+      }
+  }
   return choice;
 }

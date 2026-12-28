@@ -37,6 +37,14 @@ import {
   SlidersHorizontal,
   Timer,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  SkipBack,
+  SkipForward,
+  Target,
+  Lightbulb,
+  Smile,
+  RotateCcw,
 } from "lucide";
 import {
   setupBoard,
@@ -47,6 +55,9 @@ import {
   initZoom,
   setSkins,
   setBoardPrefs,
+  setBoardLimit,
+  setHintCell,
+  setMoveNumbers,
 } from "./board.js";
 import {
   THEMES,
@@ -74,9 +85,11 @@ import {
   resultView,
   refreshResult,
 } from "./results.js";
-import { analyze, bot as quickBot } from "./game.js";
+import { analyze, bot as quickBot, isInBounds } from "./game.js";
 import { LEVELS, levelById, bestMove } from "./ai.js";
 import { rpc, watch, leaveKeepalive, preloadRealtime } from "./rooms.js";
+import { PUZZLES, puzzleById } from "./puzzles.js";
+import { loadStats, recordMatch, markPuzzleSolved, resetStats } from "./stats.js";
 import {
   LANGS,
   initLang,
@@ -127,6 +140,14 @@ const icons = () =>
       SlidersHorizontal,
       Timer,
       ChevronDown,
+      ChevronLeft,
+      ChevronRight,
+      SkipBack,
+      SkipForward,
+      Target,
+      Lightbulb,
+      Smile,
+      RotateCcw,
     },
   });
 const dialog = document.querySelector("dialog");
@@ -216,14 +237,28 @@ let audio,
   lastTickSec = -1,
   peerAwayTimer = 0,
   idleCleanupTimer = 0,
+  lastEmoteAt = 0,
+  replayIdx = -1,
+  hintBusy = false,
   game,
   watcher,
   loading = false;
+
+const EMOTES = [
+  { emoji: "👏", key: "emNice" },
+  { emoji: "🔥", key: "emFire" },
+  { emoji: "😱", key: "emShock" },
+  { emoji: "😂", key: "emLaugh" },
+  { emoji: "🤔", key: "emThink" },
+  { emoji: "🤝", key: "emGG" },
+];
 
 // Reusable draft for Room Setup dialogs
 let roomDraft = {
   turnTime: 0,
   timeoutMode: "lose", // "lose" | "auto"
+  boardLimit: 0, // 0 = infinite, 15 = classic 15x15
+  seriesGoal: 1, // 1 = single, 3 = BO3, 5 = BO5
   blockTwoEnds: false,
   allowUndo: true,
   firstSide: "x", // "x" (human first) | "o" (bot first) | "random"
@@ -379,10 +414,19 @@ function applyI18n() {
   $("online").querySelector("strong").textContent = t("modeOnline");
   $("bot").querySelector("strong").textContent = t("modeBot");
   $("local").querySelector("strong").textContent = t("modeLocal");
+  if ($("puzzles-btn")) {
+    $("puzzles-btn").querySelector("span").textContent = t("navPuzzles");
+    updatePuzzleBadge();
+  }
+  if ($("stats-btn")) {
+    $("stats-btn").querySelector("span").textContent = t("navStats");
+  }
   $("back").ariaLabel = t("backAria");
   $("match-customize").ariaLabel = $("match-customize").title =
     t("navThemeAria");
   $("match-settings").ariaLabel = $("match-settings").title = t("navSettings");
+  if ($("hint")) $("hint").ariaLabel = $("hint").title = t("hintAria");
+  if ($("emote-btn")) $("emote-btn").ariaLabel = $("emote-btn").title = t("emoteAria");
   $("undo").ariaLabel = $("undo").title = t("undo");
   $("copy").ariaLabel = $("copy").title = t("inviteBtnTitle");
   $("zoom-out").ariaLabel = $("zoom-out").title = t("zoomOut");
@@ -853,9 +897,124 @@ function openStudio(tab = studioTab) {
 $("customize").onclick = () => openStudio();
 $("match-customize").onclick = () => openStudio();
 
+function updatePuzzleBadge() {
+  const el = $("puzzle-progress");
+  if (!el) return;
+  const s = loadStats();
+  el.textContent = `${s.puzzles.length}/${PUZZLES.length}`;
+}
+
+function openPuzzles() {
+  const st = loadStats();
+  const solved = new Set(st.puzzles);
+  const lang = getLang();
+  const tiers = [
+    { id: "basic", label: t("puzzleTierBasic"), icon: "🌱" },
+    { id: "tactic", label: t("puzzleTierTactic"), icon: "⚡" },
+    { id: "master", label: t("puzzleTierMaster"), icon: "👑" },
+  ];
+  const groups = tiers
+    .map((tr) => {
+      const items = PUZZLES.filter((p) => p.tier === tr.id)
+        .map((p) => {
+          const done = solved.has(p.id);
+          const title = p.title[lang] || p.title.vi;
+          const desc = p.desc[lang] || p.desc.vi;
+          return `<button type="button" class="pz-card${done ? " solved" : ""}" data-pz="${p.id}">
+            <span class="pz-num">${done ? "✓" : p.id}</span>
+            <span class="pz-info"><strong>${title}</strong><small>${desc}</small></span>
+            <em class="pz-badge">${t("puzzleGoalBadge", { n: p.maxMoves })}</em>
+          </button>`;
+        })
+        .join("");
+      return `<div class="pz-group">
+        <div class="pz-head">${tr.icon} ${tr.label}</div>
+        <div class="pz-list">${items}</div>
+      </div>`;
+    })
+    .join("");
+  const pct = Math.round((solved.size / PUZZLES.length) * 100);
+  popup(
+    t("puzzlesTitle"),
+    `<div class="puzzles-modal">
+      <div class="pz-bar-wrap">
+        <div class="pz-bar-top"><span>${t("statsPuzzles")}</span><strong>${solved.size} / ${PUZZLES.length}</strong></div>
+        <div class="pz-bar"><i style="width:${pct}%"></i></div>
+      </div>
+      <p class="pz-sub">${t("puzzlesSub")}</p>
+      ${groups}
+    </div>`,
+  );
+  dialog.querySelectorAll("[data-pz]").forEach((btn) => {
+    btn.onclick = () => startPuzzle(Number(btn.dataset.pz));
+  });
+}
+
+function startPuzzle(id) {
+  const pz = puzzleById(id);
+  start({
+    mode: "puzzle",
+    puzzle: pz,
+    baseMoves: pz.moves.length,
+    moves: [...pz.moves],
+    seat: 1,
+    ready: true,
+    prefs: { allowUndo: true, boardLimit: 15 },
+  });
+}
+
+function openStats() {
+  const s = loadStats();
+  const wr = s.played ? Math.round((s.wins / s.played) * 100) : 0;
+  const aiBadges = LEVELS.map((lv) => {
+    const cnt = s.botCleared[lv.id] || 0;
+    const lbl = levelLabel(lv);
+    return `<div class="st-badge${cnt > 0 ? " unlocked" : ""}">
+      <span class="st-icon">${lv.badge}</span>
+      <strong>${lbl.name}</strong>
+      <em>${cnt > 0 ? `${cnt} ✓` : "—"}</em>
+    </div>`;
+  }).join("");
+  popup(
+    t("statsTitle"),
+    `<div class="stats-modal">
+      <div class="st-grid">
+        <div class="st-kpi"><strong>${s.played}</strong><span>${t("statPlayed")}</span></div>
+        <div class="st-kpi"><strong>${wr}%</strong><span>${t("statWinRate")}</span></div>
+        <div class="st-kpi"><strong>🔥 ${s.bestStreak}</strong><span>${t("statBestStreak")}</span></div>
+        <div class="st-kpi"><strong>${s.onlineWins}</strong><span>${t("statOnlineWins")}</span></div>
+      </div>
+      <div class="set-group">
+        <div class="set-heading">${t("statsAiBadges")}</div>
+        <div class="st-badges">${aiBadges}</div>
+      </div>
+      <div class="set-group">
+        <div class="set-heading">${t("statsPuzzles")}</div>
+        <div class="pz-bar-wrap">
+          <div class="pz-bar-top"><span>${t("puzzlesTitle")}</span><strong>${s.puzzles.length} / ${PUZZLES.length}</strong></div>
+          <div class="pz-bar"><i style="width:${Math.round((s.puzzles.length / PUZZLES.length) * 100)}%"></i></div>
+        </div>
+      </div>
+      <button type="button" class="secondary st-reset" id="st-reset"><i data-lucide="rotate-ccw"></i>${t("statsReset")}</button>
+    </div>`,
+  );
+  icons();
+  $("st-reset").onclick = () => {
+    resetStats();
+    updatePuzzleBadge();
+    toast(t("statsResetDone"));
+    openStats();
+  };
+}
+
+if ($("puzzles-btn")) $("puzzles-btn").onclick = openPuzzles;
+if ($("stats-btn")) $("stats-btn").onclick = openStats;
+
 // ---------- Deep Room Setup Builder (Bot, Local 2P, Online) ----------
 function roomSummaryChips(draft) {
   const parts = [];
+  if (draft.boardLimit === 15) parts.push(t("badgeSize15"));
+  if (draft.seriesGoal > 1) parts.push(t("badgeBO", { n: draft.seriesGoal }));
   if (draft.turnTime > 0) parts.push("⏱ " + draft.turnTime + "s");
   if (draft.blockTwoEnds) parts.push(t("badgeBlockTwo"));
   if (draft.theme) parts.push(themeLabel(themeById(draft.theme)).name);
@@ -933,6 +1092,21 @@ function renderRoomConfigHTML(mode, draft, collapsed = false, standalone = false
     <div class="rc-card">
       <div class="rc-card-head">${t("rcSecRules")}</div>
       <div class="rc-field">
+        <span class="rc-label"><i data-lucide="grid-2x2"></i>${t("optBoardSize")}</span>
+        <div class="rc-pills">
+          <button type="button" class="rc-pill${!draft.boardLimit ? " active" : ""}" data-rc-size="0">${t("optSizeInf")}</button>
+          <button type="button" class="rc-pill${draft.boardLimit === 15 ? " active" : ""}" data-rc-size="15">${t("optSize15")}</button>
+        </div>
+      </div>
+      <div class="rc-field rc-divider-top">
+        <span class="rc-label"><i data-lucide="trophy"></i>${t("optSeries")}</span>
+        <div class="rc-pills">
+          <button type="button" class="rc-pill${draft.seriesGoal === 1 ? " active" : ""}" data-rc-series="1">${t("optSeries1")}</button>
+          <button type="button" class="rc-pill${draft.seriesGoal === 3 ? " active" : ""}" data-rc-series="3">${t("optSeries3")}</button>
+          <button type="button" class="rc-pill${draft.seriesGoal === 5 ? " active" : ""}" data-rc-series="5">${t("optSeries5")}</button>
+        </div>
+      </div>
+      <div class="rc-field rc-divider-top">
         <span class="rc-label"><i data-lucide="timer"></i>${t("optTurnTime")}</span>
         <div class="rc-pills">${timerPills}</div>
       </div>
@@ -1011,6 +1185,25 @@ function bindRoomConfig(draft, rerender) {
         .forEach((b) => b.classList.toggle("active", b === btn));
     };
   });
+  dialog.querySelectorAll("[data-rc-size]").forEach((btn) => {
+    btn.onclick = () => {
+      draft.boardLimit = Number(btn.dataset.rcSize) === 15 ? 15 : 0;
+      dialog
+        .querySelectorAll("[data-rc-size]")
+        .forEach((b) => b.classList.toggle("active", b === btn));
+      updateSummary();
+    };
+  });
+  dialog.querySelectorAll("[data-rc-series]").forEach((btn) => {
+    btn.onclick = () => {
+      const n = Number(btn.dataset.rcSeries);
+      draft.seriesGoal = n === 3 || n === 5 ? n : 1;
+      dialog
+        .querySelectorAll("[data-rc-series]")
+        .forEach((b) => b.classList.toggle("active", b === btn));
+      updateSummary();
+    };
+  });
   dialog.querySelectorAll("[data-rc-timer]").forEach((btn) => {
     btn.onclick = () => {
       draft.turnTime = Number(btn.dataset.rcTimer);
@@ -1080,6 +1273,8 @@ function buildPrefsFromDraft(draft) {
   return {
     turnTime: VALID_TIMERS.includes(draft.turnTime) ? draft.turnTime : 0,
     timeoutMode: draft.timeoutMode === "auto" ? "auto" : "lose",
+    boardLimit: draft.boardLimit === 15 ? 15 : 0,
+    seriesGoal: draft.seriesGoal === 3 || draft.seriesGoal === 5 ? draft.seriesGoal : 1,
     blockTwoEnds: !!draft.blockTwoEnds,
     allowUndo: draft.allowUndo !== false,
     firstSide: draft.firstSide || "x",
@@ -1169,7 +1364,7 @@ function handleTurnTimeout(g, state) {
   const mode = g.room ? "auto" : g.prefs?.timeoutMode || "lose";
   if (mode === "auto") {
     if (allowed(g, state)) {
-      const autoCell = quickBot(g.moves);
+      const autoCell = quickBot(g.moves, { boardLimit: g.prefs?.boardLimit || 0 });
       if (autoCell) {
         toast(t("autoMoveToast"));
         move(autoCell);
@@ -1196,7 +1391,7 @@ function cancelBot() {
   }
   botBusy = false;
 }
-function computeBotMove(moves, level) {
+function computeBotMove(moves, level, opts = {}) {
   const id = ++botReqId;
   const started = performance.now();
   botBusy = true;
@@ -1204,7 +1399,7 @@ function computeBotMove(moves, level) {
     const finish = (choice) => {
       if (id !== botReqId) return resolve(null);
       botBusy = false;
-      const wait = Math.max(0, 260 - (performance.now() - started));
+      const wait = Math.max(0, 220 - (performance.now() - started));
       if (wait > 10) {
         botTimer = setTimeout(
           () => resolve(id === botReqId ? choice : null),
@@ -1231,26 +1426,31 @@ function computeBotMove(moves, level) {
           botWorker?.removeEventListener("message", onMsg);
           botWorker?.removeEventListener("error", onErr);
           botWorker = null;
-          finish(bestMove(moves, level));
+          finish(bestMove(moves, level, opts));
         };
         botWorker.addEventListener("message", onMsg);
         botWorker.addEventListener("error", onErr);
-        botWorker.postMessage({ id, moves, level });
+        botWorker.postMessage({ id, moves, level, opts });
         return;
       } catch {
         botWorker = null;
       }
     }
-    botTimer = setTimeout(() => finish(bestMove(moves, level)), 260);
+    botTimer = setTimeout(() => finish(bestMove(moves, level, opts)), 220);
   });
 }
 
 function triggerBotTurn(g) {
-  const opts = { blockTwoEnds: !!g.prefs?.blockTwoEnds };
-  if (g.mode !== "bot" || g.closed || g.timeoutWinner) return;
+  const opts = {
+    blockTwoEnds: !!g.prefs?.blockTwoEnds,
+    boardLimit: g.prefs?.boardLimit || 0,
+  };
+  if ((g.mode !== "bot" && g.mode !== "puzzle") || g.closed || g.timeoutWinner)
+    return;
   const st = analyze(g.moves, opts);
   if (st.result || st.turn === g.seat) return;
-  computeBotMove([...g.moves], g.level).then((choice) => {
+  const lvl = g.mode === "puzzle" ? "extreme" : g.level;
+  computeBotMove([...g.moves], lvl, opts).then((choice) => {
     if (
       !choice ||
       g !== game ||
@@ -1274,13 +1474,150 @@ function clearEnd() {
   }
 }
 
+function enterReplay(g) {
+  if (!g || game !== g || !g.moves.length) return;
+  clearTimeout(timer);
+  $("toast").textContent = "";
+  replayIdx = g.moves.length;
+  renderReplay(g);
+}
+
+function exitReplay() {
+  if (replayIdx < 0) return;
+  replayIdx = -1;
+  setMoveNumbers(null);
+  if ($("replay-group")) $("replay-group").hidden = true;
+}
+
+function renderReplay(g) {
+  if (!g || game !== g || replayIdx < 0) return;
+  const total = g.moves.length;
+  replayIdx = Math.max(0, Math.min(total, replayIdx));
+  const slice = g.moves.slice(0, replayIdx);
+  const st = analyze(slice, {
+    blockTwoEnds: !!g.prefs?.blockTwoEnds,
+    boardLimit: g.prefs?.boardLimit || 0,
+  });
+  setMoveNumbers(slice);
+  paintBoard(st, false, false);
+  const grp = $("replay-group");
+  if (grp) {
+    grp.hidden = false;
+    $("rep-pos").textContent = `${replayIdx}/${total}`;
+    $("rep-start").disabled = replayIdx <= 0;
+    $("rep-prev").disabled = replayIdx <= 0;
+    $("rep-next").disabled = replayIdx >= total;
+    $("rep-end").disabled = replayIdx >= total;
+  }
+  $("status").textContent = t("replayTitle", { n: replayIdx, total });
+}
+
+if ($("rep-start"))
+  $("rep-start").onclick = () => {
+    if (!game) return;
+    replayIdx = game.mode === "puzzle" ? game.baseMoves : 0;
+    renderReplay(game);
+  };
+if ($("rep-prev"))
+  $("rep-prev").onclick = () => {
+    if (!game) return;
+    const min = game.mode === "puzzle" ? game.baseMoves : 0;
+    replayIdx = Math.max(min, replayIdx - 1);
+    renderReplay(game);
+  };
+if ($("rep-next"))
+  $("rep-next").onclick = () => {
+    if (!game) return;
+    replayIdx = Math.min(game.moves.length, replayIdx + 1);
+    renderReplay(game);
+  };
+if ($("rep-end"))
+  $("rep-end").onclick = () => {
+    if (!game) return;
+    replayIdx = game.moves.length;
+    renderReplay(game);
+  };
+
 function showEnd(g, first) {
   if (game !== g || g.closed || g.busy || !g.checked || g.leaving) return;
+  const goal = g.prefs?.seriesGoal || 1;
+  const targetWins = Math.ceil(goal / 2);
+
+  // Puzzle result branch
+  if (g.mode === "puzzle") {
+    const solved = g.checked === 1;
+    const pz = g.puzzle;
+    const nextPz = PUZZLES.find((p) => p.id === pz.id + 1);
+    if (first && solved) {
+      markPuzzleSolved(pz.id);
+      updatePuzzleBadge();
+      haptic([20, 40, 35]);
+    }
+    const playMusic = first && solved && musicOn && masterVol > 0;
+    if (playMusic) ensureAudio(true);
+    resultView({
+      g,
+      result: solved ? 1 : 2,
+      win: solved,
+      customTitle: solved ? t("puzzleSolvedTitle") : t("puzzleFailedTitle"),
+      customSummary: solved
+        ? pz.title[getLang()] || pz.title.vi
+        : t("puzzleFailedDesc"),
+      rematchLabel: solved && nextPz ? t("puzzleNextBtn") : t("puzzleRetryBtn"),
+      popup,
+      icons,
+      play: () => {
+        stopMusic();
+        exitReplay();
+        if (solved && nextPz) startPuzzle(nextPz.id);
+        else startPuzzle(pz.id);
+      },
+      leave: () => {
+        exitReplay();
+        home();
+        openPuzzles();
+      },
+      onReview: () => enterReplay(g),
+      music: playMusic,
+      volume: volScale(),
+      skinId: solved ? skinX : skinO,
+      winnerSkin: skinX,
+      onLoseAudio: (id) => {
+        const ctx = ensureAudio();
+        if (ctx) playSkinSound(ctx, "lose", 1, id, volScale());
+      },
+    });
+    return;
+  }
+
   const win = g.checked !== 3 && (!g.seat || g.checked === g.seat);
   const mySide = g.seat || (g.checked === 2 ? 2 : 1);
   const winnerSkin = g.checked === 2 ? skinO : skinX;
   const activeSkin = win ? winnerSkin : mySide === 2 ? skinO : skinX;
   if (first && win) haptic([20, 40, 35]);
+
+  // Series champion check (BO3 / BO5)
+  let customTitle = "";
+  let rematchLabel = "";
+  let seriesLine = "";
+  if (goal > 1 && g.series) {
+    const sA = g.room || g.mode === "bot" ? g.series.me : g.series.p1;
+    const sB = g.room || g.mode === "bot" ? g.series.opp : g.series.p2;
+    const champ = sA >= targetWins || sB >= targetWins;
+    seriesLine = `${t("badgeBO", { n: goal })} · ${t("seriesScore", { me: sA, opp: sB })}`;
+    if (champ) {
+      if (g.mode === "local") {
+        const wName = sA >= targetWins ? g.prefs?.p1Name || t("player1") : g.prefs?.p2Name || t("player2");
+        customTitle = `🏆 ${wName} · ${t("seriesChampTitle", { n: goal })}`;
+      } else if (sA >= targetWins) {
+        customTitle = `🏆 ${t("seriesChampTitle", { n: goal })}`;
+      }
+      rematchLabel = g.room ? "" : t("seriesNewMatch");
+    } else if (!g.room) {
+      rematchLabel = t("seriesNextRound");
+    }
+  }
+
   const playMusic = first && musicOn && masterVol > 0;
   if (playMusic) ensureAudio(true);
   resultView({
@@ -1288,14 +1625,38 @@ function showEnd(g, first) {
     result: g.checked,
     win,
     timeout: !!g.timedOut,
+    customTitle,
+    rematchLabel,
+    seriesLine,
     popup,
     icons,
     play: () => {
       stopMusic();
-      if (g.room) send(g, "again");
-      else offline(g.mode, g.level, g.prefs);
+      exitReplay();
+      if (g.room) {
+        send(g, "again");
+      } else if (goal > 1 && g.series) {
+        const sA = g.mode === "bot" ? g.series.me : g.series.p1;
+        const sB = g.mode === "bot" ? g.series.opp : g.series.p2;
+        const over = sA >= targetWins || sB >= targetWins;
+        offline(
+          g.mode,
+          g.level,
+          g.prefs,
+          over
+            ? null
+            : {
+                series: { ...g.series },
+                round: (g.round || 1) + 1,
+                swapSeat: g.mode === "bot" ? 3 - g.seat : 0,
+              },
+        );
+      } else {
+        offline(g.mode, g.level, g.prefs);
+      }
     },
     leave: () => exitGame(g),
+    onReview: () => enterReplay(g),
     music: playMusic,
     volume: volScale(),
     skinId: activeSkin,
@@ -1324,30 +1685,75 @@ function allowed(g, state) {
 function paint(reset = false) {
   const g = game;
   const { moves, mode, room, seat, prefs = {} } = g;
-  const state = analyze(moves, { blockTwoEnds: !!prefs.blockTwoEnds });
+  const state = analyze(moves, {
+    blockTwoEnds: !!prefs.blockTwoEnds,
+    boardLimit: prefs.boardLimit || 0,
+  });
   const { turn, last } = state;
-  const result = state.result || g.timeoutWinner || g.result || 0;
+  let result = state.result || g.timeoutWinner || g.result || 0;
+  if (mode === "puzzle" && !result) {
+    const used = Math.ceil((moves.length - g.baseMoves) / 2);
+    if (used >= g.puzzle.maxMoves && turn === 2) {
+      // Player used all allowed moves without making 5!
+      result = 2;
+    }
+  }
   const online = mode === "online";
   const lvl = g.mode === "bot" ? levelById(g.level) : null;
   const lvlName = lvl ? levelLabel(lvl).name : "";
   const names =
-    mode === "local"
-      ? [prefs.p1Name || t("player1"), prefs.p2Name || t("player2")]
-      : mode === "bot"
-        ? seat === 1
-          ? [t("you"), t("botName", { level: lvlName })]
-          : [t("botName", { level: lvlName }), t("you")]
-        : seat === 1
-          ? [t("you"), g.ready ? t("opponent") : t("waitingFriend")]
-          : [t("opponent"), t("you")];
+    mode === "puzzle"
+      ? [t("you"), t("puzzleMatchTitle", { n: g.puzzle.id })]
+      : mode === "local"
+        ? [prefs.p1Name || t("player1"), prefs.p2Name || t("player2")]
+        : mode === "bot"
+          ? seat === 1
+            ? [t("you"), t("botName", { level: lvlName })]
+            : [t("botName", { level: lvlName }), t("you")]
+          : seat === 1
+            ? [t("you"), g.ready ? t("opponent") : t("waitingFriend")]
+            : [t("opponent"), t("you")];
   $("title").textContent = online
-    ? (g.round > 1 ? `${room} · ${t("roundBadge", { n: g.round })}` : room)
-    : mode === "bot"
-      ? t("matchBotTitle", { level: lvlName })
-      : t("matchLocalTitle");
+    ? g.round > 1
+      ? `${room} · ${t("roundBadge", { n: g.round })}`
+      : room
+    : mode === "puzzle"
+      ? `${t("puzzleMatchTitle", { n: g.puzzle.id })} · ${g.puzzle.title[getLang()] || g.puzzle.title.vi}`
+      : mode === "bot"
+        ? t("matchBotTitle", { level: lvlName })
+        : t("matchLocalTitle");
+  const minUndo = mode === "puzzle" ? g.baseMoves : 0;
   $("undo").hidden = online || prefs.allowUndo === false;
-  $("undo").disabled = !moves.length || !!result;
+  $("undo").disabled = moves.length <= minUndo || !!result;
   $("copy").hidden = !online;
+  if ($("hint")) {
+    $("hint").hidden = online || !!result;
+    $("hint").disabled = hintBusy || !allowed(g, state);
+  }
+  if ($("emote-btn")) {
+    $("emote-btn").hidden = !online || !g.ready || !!g.closed;
+  }
+  if (!online && $("emote-tray")) $("emote-tray").hidden = true;
+
+  // Live BO3/BO5 & Online series score badges
+  const showSeries =
+    !mode.startsWith("puzzle") &&
+    ((prefs.seriesGoal || 1) > 1 ||
+      (g.series && (g.series.me + g.series.opp > 0 || g.series.p1 + g.series.p2 > 0)));
+  if ($("s1") && $("s2")) {
+    $("s1").hidden = !showSeries;
+    $("s2").hidden = !showSeries;
+    if (showSeries && g.series) {
+      if (mode === "local") {
+        $("s1").textContent = String(g.series.p1 || 0);
+        $("s2").textContent = String(g.series.p2 || 0);
+      } else {
+        $("s1").textContent = String(seat === 1 ? g.series.me : g.series.opp);
+        $("s2").textContent = String(seat === 2 ? g.series.me : g.series.opp);
+      }
+    }
+  }
+
   for (const n of [1, 2]) {
     const p = $("p" + n);
     p.querySelector("span:not(.mark)").textContent = names[n - 1];
@@ -1359,10 +1765,17 @@ function paint(reset = false) {
     p.classList.toggle("peer-online", isOppSlot && !!g.peerOnline);
     p.classList.toggle("peer-away", isOppSlot && !!g.peerAway);
   }
-  paintBoard(state, allowed(g, state) && !result, reset);
-  $("step").textContent = last
-    ? t("moveCount", { n: moves.length })
-    : t("boardCenter");
+  if (replayIdx < 0) {
+    paintBoard(state, allowed(g, state) && !result, reset);
+  }
+  $("step").textContent =
+    mode === "puzzle"
+      ? t("puzzleMovesLeft", {
+          n: Math.max(0, g.puzzle.maxMoves - Math.ceil((moves.length - g.baseMoves) / 2)),
+        })
+      : last
+        ? t("moveCount", { n: moves.length })
+        : t("boardCenter");
   $("locate").title = last ? t("backToMove") + " · " + last : t("boardCenter");
   $("locate").ariaLabel = $("locate").title;
   const iVoted = !!(online && g.votes?.includes(seat));
@@ -1377,18 +1790,32 @@ function paint(reset = false) {
       : t("playAgain");
   if (result && !g.checked && !g.busy && !g.closed) {
     g.checked = result;
-    if (online && g.series) {
-      if (result === 3) g.series.draws++;
-      else if (result === seat) g.series.me++;
-      else g.series.opp++;
+    if (g.series) {
+      if (mode === "local") {
+        if (result === 1) g.series.p1++;
+        else if (result === 2) g.series.p2++;
+        else g.series.draws++;
+      } else if (online || mode === "bot") {
+        if (result === 3) g.series.draws++;
+        else if (result === seat) g.series.me++;
+        else g.series.opp++;
+      }
+    }
+    if (online || mode === "bot") {
+      recordMatch({
+        mode,
+        level: g.level,
+        outcome: result === 3 ? "draw" : result === seat ? "win" : "lose",
+      });
     }
     if (online) scheduleIdleRoomCleanup(g);
     stopTurnTimer();
     clearTimeout(resultTimer);
-    resultTimer = setTimeout(() => showEnd(g, true), g.timedOut ? 180 : 720);
+    resultTimer = setTimeout(() => showEnd(g, true), g.timedOut || mode === "puzzle" ? 260 : 720);
   }
   if (!result && g.checked) {
     g.checked = 0;
+    exitReplay();
     clearTimeout(idleCleanupTimer);
     clearEnd();
   }
@@ -1396,11 +1823,19 @@ function paint(reset = false) {
   updateTurnTimerUI(g, state);
 
   let status;
-  if (g.closed) status = t("roomClosed");
+  if (replayIdx >= 0) status = t("replayTitle", { n: replayIdx, total: moves.length });
+  else if (g.closed) status = t("roomClosed");
   else if (g.lost) status = t("disconnected");
   else if (!g.ready) status = t("waitingPlayer");
   else if (g.peerAway && !result) status = t("peerAway");
-  else if (result)
+  else if (mode === "puzzle") {
+    const left = Math.max(0, g.puzzle.maxMoves - Math.ceil((moves.length - g.baseMoves) / 2));
+    status = result === 1
+      ? t("puzzleSolvedTitle")
+      : result === 2
+        ? t("puzzleFailedTitle")
+        : t("puzzleGoalBadge", { n: left });
+  } else if (result)
     status =
       result === 3
         ? t("draw")
@@ -1425,6 +1860,8 @@ function roomPrefsPayload(prefs = {}) {
   return {
     turnTime: VALID_TIMERS.includes(prefs.turnTime) ? prefs.turnTime : 0,
     timeoutMode: "auto",
+    boardLimit: prefs.boardLimit === 15 ? 15 : 0,
+    seriesGoal: prefs.seriesGoal === 3 || prefs.seriesGoal === 5 ? prefs.seriesGoal : 1,
     blockTwoEnds: !!prefs.blockTwoEnds,
     theme: prefs.theme || "",
     skinX: prefs.skinX || "",
@@ -1435,11 +1872,91 @@ function roomPrefsPayload(prefs = {}) {
 function hasCustomPrefs(prefs = {}) {
   return !!(
     prefs.turnTime > 0 ||
+    prefs.boardLimit === 15 ||
+    (prefs.seriesGoal || 1) > 1 ||
     prefs.blockTwoEnds ||
     prefs.theme ||
     prefs.skinX ||
     prefs.skinO
   );
+}
+
+function showFloatingEmote({ emoji, key, seat, skin }) {
+  const host = $("emote-float");
+  if (!host) return;
+  const el = document.createElement("div");
+  el.className = "emote-bubble " + (seat === 2 ? "from-right" : "from-left");
+  const icon = skin && skin !== "basic" ? markHTML(seat || 1, skin, false) : "";
+  el.innerHTML = `${icon}<b>${emoji}</b><span>${t(key)}</span>`;
+  host.appendChild(el);
+  beep(seat === 1 ? 820 : 640, seat || 1, "basic");
+  setTimeout(() => el.remove(), 2200);
+}
+
+function renderEmoteTray() {
+  const tray = $("emote-tray");
+  if (!tray) return;
+  tray.innerHTML = EMOTES.map(
+    (e) =>
+      `<button type="button" class="emote-opt" data-em-key="${e.key}" data-em-ico="${e.emoji}" title="${t(e.key)}"><span>${e.emoji}</span><small>${t(e.key)}</small></button>`,
+  ).join("");
+  tray.querySelectorAll("[data-em-key]").forEach((btn) => {
+    btn.onclick = () => {
+      if (!game?.room || game.closed) return;
+      const now = performance.now();
+      if (now - lastEmoteAt < 1100) return;
+      lastEmoteAt = now;
+      const payload = {
+        emoji: btn.dataset.emIco,
+        key: btn.dataset.emKey,
+        seat: game.seat,
+        skin: game.seat === 1 ? skinX : skinO,
+      };
+      tray.hidden = true;
+      showFloatingEmote(payload);
+      watcher?.sendEmote(payload);
+    };
+  });
+}
+
+if ($("emote-btn")) {
+  $("emote-btn").onclick = () => {
+    const tray = $("emote-tray");
+    if (!tray) return;
+    if (tray.hidden) renderEmoteTray();
+    tray.hidden = !tray.hidden;
+  };
+}
+
+if ($("hint")) {
+  $("hint").onclick = async () => {
+    const g = game;
+    if (!g || g.room || hintBusy || g.checked) return;
+    const opts = {
+      blockTwoEnds: !!g.prefs?.blockTwoEnds,
+      boardLimit: g.prefs?.boardLimit || 0,
+    };
+    const st = analyze(g.moves, opts);
+    if (!allowed(g, st)) return;
+    if (g.mode === "puzzle" && g.moves.length === g.baseMoves && g.puzzle?.hint) {
+      setHintCell(g.puzzle.hint);
+      toast(t("hintToast"));
+      haptic(8);
+      return;
+    }
+    hintBusy = true;
+    $("hint").disabled = true;
+    toast(t("hintBusy"));
+    const choice = await computeBotMove([...g.moves], "hard", opts);
+    hintBusy = false;
+    if (game !== g || g.checked) return;
+    $("hint").disabled = false;
+    if (choice) {
+      setHintCell(choice);
+      toast(t("hintToast"));
+      haptic(8);
+    }
+  };
 }
 
 function scheduleIdleRoomCleanup(g) {
@@ -1456,15 +1973,21 @@ function scheduleIdleRoomCleanup(g) {
 
 function start(g) {
   clearEnd();
+  exitReplay();
   cancelBot();
   stopTurnTimer();
   clearTimeout(peerAwayTimer);
   clearTimeout(idleCleanupTimer);
   clearBoardFX();
+  if ($("emote-tray")) $("emote-tray").hidden = true;
+  if ($("emote-float")) $("emote-float").replaceChildren();
   dialog.close();
   g.prefs = g.prefs || {};
+  setBoardLimit(g.prefs.boardLimit || 0);
+  if (g.mode !== "puzzle") {
+    g.series = g.series || { me: 0, opp: 0, p1: 0, p2: 0, draws: 0 };
+  }
   if (g.room) {
-    g.series = g.series || { me: 0, opp: 0, draws: 0 };
     g.peerOnline = false;
     g.peerAway = false;
     g.peerEverSeen = false;
@@ -1490,10 +2013,15 @@ function start(g) {
         const p = roomPrefsPayload(remotePrefs);
         if (!hasCustomPrefs(p)) return;
         g.prefs = { ...g.prefs, ...p };
+        setBoardLimit(g.prefs.boardLimit || 0);
         renderTheme(g.prefs.theme || globalTheme);
         renderSkins(g.prefs.skinX || globalSkinX, g.prefs.skinO || globalSkinO);
         history.replaceState(null, "", inviteUrlFor(g.room, g.prefs));
         paint(false);
+      },
+      onEmote: (payload) => {
+        if (game !== g || g.closed || !payload?.emoji) return;
+        showFloatingEmote(payload);
       },
       onPrefsRequest: () => {
         if (game === g && !g.closed && hasCustomPrefs(g.prefs)) {
@@ -1534,17 +2062,24 @@ function start(g) {
   }
 }
 
-function offline(mode, level = botLevel, prefs = {}) {
+function offline(mode, level = botLevel, prefs = {}, carry = null) {
   let seat = 0;
   if (mode === "bot") {
-    const fs = prefs.firstSide || "x";
-    seat = fs === "o" ? 2 : fs === "random" ? (Math.random() < 0.5 ? 1 : 2) : 1;
+    if (carry?.swapSeat) {
+      seat = carry.swapSeat;
+    } else {
+      const fs = prefs.firstSide || "x";
+      seat =
+        fs === "o" ? 2 : fs === "random" ? (Math.random() < 0.5 ? 1 : 2) : 1;
+    }
   }
   start({
     mode,
     level: mode === "bot" ? levelById(level).id : null,
     moves: [],
     seat,
+    round: carry?.round || 1,
+    series: carry?.series || { me: 0, opp: 0, p1: 0, p2: 0, draws: 0 },
     ready: true,
     prefs: { ...prefs },
   });
@@ -1600,9 +2135,15 @@ $("bot").onclick = () => botMenu(false);
 $("local").onclick = () => localMenu();
 
 function move(i) {
-  const g = game,
-    state = analyze(g.moves, { blockTwoEnds: !!g.prefs?.blockTwoEnds });
-  if (!allowed(g, state) || state.board.has(i)) return;
+  const g = game;
+  if (!g || replayIdx >= 0) return;
+  const opts = {
+    blockTwoEnds: !!g.prefs?.blockTwoEnds,
+    boardLimit: g.prefs?.boardLimit || 0,
+  };
+  const state = analyze(g.moves, opts);
+  if (!allowed(g, state) || !isInBounds(i, opts.boardLimit) || state.board.has(i))
+    return;
   beep(
     state.turn === 1 ? 710 : 510,
     state.turn,
@@ -1615,24 +2156,29 @@ function move(i) {
   }
   g.moves.push(i);
   paint();
+  const after = analyze(g.moves, opts);
   if (
-    g.mode === "bot" &&
-    !analyze(g.moves, { blockTwoEnds: !!g.prefs?.blockTwoEnds }).result
+    (g.mode === "bot" || g.mode === "puzzle") &&
+    !after.result &&
+    !g.checked
   ) {
     triggerBotTurn(g);
   }
 }
 
 $("undo").onclick = () => {
-  if (!game || game.prefs?.allowUndo === false) return;
+  if (!game || game.prefs?.allowUndo === false || replayIdx >= 0) return;
   cancelBot();
   const m = game.moves;
-  if (game.mode === "bot") {
+  const minLen = game.mode === "puzzle" ? game.baseMoves : 0;
+  if (m.length <= minLen) return;
+  if (game.mode === "bot" || game.mode === "puzzle") {
     const botMovedLast =
       (game.seat === 1 && m.length % 2 === 0) ||
       (game.seat === 2 && m.length % 2 === 1);
-    m.splice(-(botMovedLast && m.length >= 2 ? 2 : 1));
-    if (game.seat === 2 && m.length === 0) {
+    const take = botMovedLast && m.length - minLen >= 2 ? 2 : 1;
+    m.splice(-take);
+    if (game.mode === "bot" && game.seat === 2 && m.length === 0) {
       paint();
       triggerBotTurn(game);
       return;
@@ -1645,17 +2191,21 @@ $("undo").onclick = () => {
 
 $("again").onclick = () => {
   clearTimeout(resultTimer);
+  exitReplay();
   showEnd(game, false);
 };
 
 function home() {
   cancelPending();
   clearEnd();
+  exitReplay();
   cancelBot();
   stopTurnTimer();
   clearTimeout(peerAwayTimer);
   clearTimeout(idleCleanupTimer);
   clearBoardFX();
+  setBoardLimit(0);
+  if ($("emote-tray")) $("emote-tray").hidden = true;
   watcher?.close();
   watcher = null;
   game = null;
@@ -1663,6 +2213,7 @@ function home() {
   // Restore user's global Theme & Skins after leaving a customized room!
   renderTheme(globalTheme);
   renderSkins(globalSkinX, globalSkinO);
+  updatePuzzleBadge();
   $("menu").hidden = false;
   $("match").hidden = true;
   revealView($("menu"));
@@ -1673,11 +2224,14 @@ function back() {
   if (
     !game ||
     game.closed ||
+    game.mode === "puzzle" ||
     (!game.room &&
       (!game.moves.length ||
         game.timeoutWinner ||
-        analyze(game.moves, { blockTwoEnds: !!game.prefs?.blockTwoEnds })
-          .result))
+        analyze(game.moves, {
+          blockTwoEnds: !!game.prefs?.blockTwoEnds,
+          boardLimit: game.prefs?.boardLimit || 0,
+        }).result))
   )
     return home();
   if (game.checked) {
@@ -1798,6 +2352,9 @@ function inviteUrlFor(code, prefs = {}) {
   qs.set("room", code);
   if (prefs.turnTime > 0) qs.set("tm", String(prefs.turnTime));
   if (prefs.turnTime > 0 && prefs.timeoutMode === "auto") qs.set("to", "auto");
+  if (prefs.boardLimit === 15) qs.set("sz", "15");
+  if (prefs.seriesGoal === 3 || prefs.seriesGoal === 5)
+    qs.set("bo", String(prefs.seriesGoal));
   if (prefs.blockTwoEnds) qs.set("b2", "1");
   if (prefs.theme) qs.set("th", prefs.theme);
   if (prefs.skinX) qs.set("sx", prefs.skinX);
@@ -1808,12 +2365,15 @@ function inviteUrlFor(code, prefs = {}) {
 function parseRoomParams(search) {
   const qs = new URLSearchParams(search);
   const tm = Number(qs.get("tm") || 0);
+  const bo = Number(qs.get("bo") || 1);
   const th = qs.get("th");
   const sx = qs.get("sx");
   const so = qs.get("so");
   return {
     turnTime: VALID_TIMERS.includes(tm) ? tm : 0,
     timeoutMode: qs.get("to") === "auto" ? "auto" : "lose",
+    boardLimit: qs.get("sz") === "15" ? 15 : 0,
+    seriesGoal: bo === 3 || bo === 5 ? bo : 1,
     blockTwoEnds: qs.get("b2") === "1",
     allowUndo: false,
     theme: th && THEMES.some((x) => x.id === th) ? th : "",
@@ -1869,9 +2429,12 @@ async function invite() {
   const prefs = game.prefs || {};
   const url = inviteUrlFor(game.room, prefs);
   const badges = [];
+  if (prefs.boardLimit === 15) badges.push(`📐 ${t("badgeSize15")}`);
+  if ((prefs.seriesGoal || 1) > 1)
+    badges.push(`🏆 ${t("badgeBO", { n: prefs.seriesGoal })}`);
   if (prefs.turnTime > 0)
     badges.push(
-      `⏱ ${t("badgeTimer", { s: prefs.turnTime })} · ${prefs.timeoutMode === "auto" ? t("badgeAutoMove") : t("badgeLoseTime")}`,
+      `⏱ ${t("badgeTimer", { s: prefs.turnTime })} · ${t("badgeAutoMove")}`,
     );
   if (prefs.blockTwoEnds) badges.push(`🛡 ${t("badgeBlockTwo")}`);
   if (prefs.theme) badges.push(`🎨 ${themeLabel(themeById(prefs.theme)).name}`);

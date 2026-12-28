@@ -49,6 +49,9 @@ let cols = N,
   playable = false,
   pending = null,
   freshCell = null,
+  hintCell = null,
+  boardLimit = 0,
+  moveOrder = null,
   skip = false,
   anim = null,
   dragRaf = 0,
@@ -241,7 +244,10 @@ function buildCells() {
     el.onclick = (e) => {
       if (e.detail && skip) return;
       const p = el.dataset.cell;
-      if (!playable || state?.board.has(p)) {
+      const oob =
+        boardLimit > 0 &&
+        (el._x < 0 || el._x >= boardLimit || el._y < 0 || el._y >= boardLimit);
+      if (!playable || oob || state?.board.has(p)) {
         if (pending) {
           setPending(null);
           renderCells(true);
@@ -373,12 +379,16 @@ function renderCells(full = true, repositionAll = false) {
       }
 
       const p = key(x, y);
+      const oob =
+        boardLimit > 0 &&
+        (x < 0 || x >= boardLimit || y < 0 || y >= boardLimit);
       const owner = stones.get(p),
         latest = p === last,
-        isPending = !owner && p === pending;
+        isPending = !owner && !oob && p === pending;
       const pieceSkin = owner ? skins[owner] : isPending ? skins[turn] : "";
+      const ord = owner && moveOrder ? moveOrder.get(p) || 0 : 0;
       const cellState = owner
-        ? owner + ":" + pieceSkin
+        ? owner + ":" + pieceSkin + (ord ? "#" + ord : "")
         : isPending
           ? "p" + turn + ":" + pieceSkin
           : "0";
@@ -398,26 +408,38 @@ function renderCells(full = true, repositionAll = false) {
       if (el._state !== cellState) {
         el._state = cellState;
         el.innerHTML = owner
-          ? markHTML(owner, pieceSkin, false)
+          ? markHTML(owner, pieceSkin, false) +
+            (ord ? `<i class="move-num">${ord}</i>` : "")
           : isPending
             ? markHTML(turn, pieceSkin, true)
             : "";
       }
 
       let cls = "cell";
-      if (latest) cls += p === freshCell ? " last fresh" : " last";
-      if (line?.includes(p)) cls += " won";
-      if (isPending) cls += " pending";
-      else if (!owner) {
-        if (pending && (x === px || y === py)) cls += " guide";
-        if ((x - 7) % 5 === 0 && (y - 7) % 5 === 0) cls += " anchor";
+      if (oob) {
+        cls += " oob";
+      } else {
+        if (boardLimit > 0) {
+          if (x === 0) cls += " b-left";
+          if (x === boardLimit - 1) cls += " b-right";
+          if (y === 0) cls += " b-top";
+          if (y === boardLimit - 1) cls += " b-bottom";
+        }
+        if (latest) cls += p === freshCell ? " last fresh" : " last";
+        if (line?.includes(p)) cls += " won";
+        if (p === hintCell && !owner) cls += " hint-cell";
+        if (isPending) cls += " pending";
+        else if (!owner) {
+          if (pending && (x === px || y === py)) cls += " guide";
+          if ((x - 7) % 5 === 0 && (y - 7) % 5 === 0) cls += " anchor";
+        }
       }
       if (el._cls !== cls) {
         el._cls = cls;
         el.className = cls;
       }
 
-      const dis = String(!playable || !!owner);
+      const dis = String(!playable || !!owner || oob);
       if (el._dis !== dis) {
         el._dis = dis;
         el.setAttribute("aria-disabled", dis);
@@ -436,6 +458,28 @@ function renderCells(full = true, repositionAll = false) {
 
 export function setSkins(xSkin, oSkin) {
   skins = { 1: xSkin || "basic", 2: oSkin || "basic" };
+  renderCells(true);
+}
+
+export function setBoardLimit(limit = 0) {
+  boardLimit = limit > 0 ? limit : 0;
+  board.classList.toggle("bounded", boardLimit > 0);
+  renderCells(true);
+}
+
+export function setHintCell(cellKey) {
+  hintCell = cellKey || null;
+  renderCells(true);
+  if (hintCell) focusOn(hintCell, true);
+}
+
+export function setMoveNumbers(movesList) {
+  if (!movesList) {
+    moveOrder = null;
+  } else {
+    moveOrder = new Map();
+    movesList.forEach((p, idx) => moveOrder.set(p, idx + 1));
+  }
   renderCells(true);
 }
 
@@ -695,6 +739,7 @@ export function paintBoard(next, canPlay, reset) {
     clearBoardFX();
     setPending(null);
     freshCell = null;
+    hintCell = null;
     originX = 0;
     originY = 0;
     measure(false);
@@ -704,6 +749,7 @@ export function paintBoard(next, canPlay, reset) {
     drag = null;
     board.classList.remove("moving");
     setPending(null);
+    hintCell = null;
     freshCell = reset ? null : (next.last ?? null);
     if (next.last) {
       const [x, y] = coords(next.last);

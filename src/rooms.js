@@ -118,6 +118,10 @@ export function watch(game, callbacks) {
     if (prefs) sendEvent("prefs", prefs);
   };
 
+  const sendEmote = (emote) => {
+    if (emote) sendEvent("emote", emote);
+  };
+
   preloadRealtime().then((mod) => {
     if (stopped || !mod) return;
     const { RealtimeClient } = mod;
@@ -143,6 +147,10 @@ export function watch(game, callbacks) {
       .on("broadcast", { event: "prefs_req" }, () => {
         if (stopped) return;
         cb.onPrefsRequest?.();
+      })
+      .on("broadcast", { event: "emote" }, ({ payload }) => {
+        if (stopped || !payload) return;
+        cb.onEmote?.(payload);
       })
       .on("presence", { event: "sync" }, emitPresence)
       .on("presence", { event: "join" }, ({ key }) => {
@@ -171,6 +179,7 @@ export function watch(game, callbacks) {
   return {
     notify,
     sendPrefs,
+    sendEmote,
     getState() {
       return { connected, peerPresent, presentCount };
     },

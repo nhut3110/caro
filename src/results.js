@@ -36,6 +36,7 @@ export function resultView({
   win,
   play,
   leave,
+  onReview,
   popup,
   icons,
   music,
@@ -43,6 +44,10 @@ export function resultView({
   skinId = "basic",
   winnerSkin = "basic",
   timeout = false,
+  customTitle = "",
+  customSummary = "",
+  rematchLabel = "",
+  seriesLine = "",
   onLoseAudio,
   demo = false,
 }) {
@@ -50,13 +55,14 @@ export function resultView({
   const sLabel = skinLabel(skin);
   const markChar = result === 1 ? "X" : "O";
   const title =
-    result === 3
+    customTitle ||
+    (result === 3
       ? t("resultDraw")
       : g.mode === "local"
         ? t("resultMarkWin", { mark: markChar })
         : win
           ? t("resultYouWin")
-          : t("resultYouLose");
+          : t("resultYouLose"));
   const illustration = win ? "/cup.svg" : "/hero.svg";
   const badge =
     skin.id !== "basic"
@@ -67,18 +73,23 @@ export function resultView({
     skin.id +
     (win ? " is-win" : " is-lose lose-" + skin.loseEffect);
   const mark =
-    result === 3 ? "" : markHTML(result === 1 ? 1 : 2, winnerSkin, false);
+    result === 3 || result === 0
+      ? ""
+      : markHTML(result === 1 ? 1 : 2, winnerSkin, false);
   const lvlTag =
     g.mode === "bot" && g.level
       ? "<b></b>" + levelLabel(levelById(g.level)).name
       : "";
   const summaryText =
-    result === 3 ? t("draw") : t("winMark", { mark: markChar });
+    customSummary ||
+    (result === 3 ? t("draw") : t("winMark", { mark: markChar }));
   const timeTag = timeout ? "<b></b>⏱ " + t("resultTimeoutTag") : "";
   const seriesTag =
-    g.room && g.series && g.series.me + g.series.opp > 0
-      ? `<div class="result-series">${t("roundBadge", { n: g.round || 1 })} · ${t("seriesScore", { me: g.series.me, opp: g.series.opp })}</div>`
-      : "";
+    seriesLine
+      ? `<div class="result-series">${seriesLine}</div>`
+      : g.room && g.series && g.series.me + g.series.opp > 0
+        ? `<div class="result-series">${t("roundBadge", { n: g.round || 1 })} · ${t("seriesScore", { me: g.series.me, opp: g.series.opp })}</div>`
+        : "";
   popup(
     title,
     `<div class="${finishClass}" id="finish">
@@ -90,7 +101,7 @@ export function resultView({
    ${
      demo
        ? `<button class="primary" id="rematch"><i data-lucide="palette"></i><span>${t("resultBackStudio")}</span></button>`
-       : `<button class="primary" id="rematch"><i data-lucide="rotate-cw"></i><span></span></button>
+       : `<button class="primary" id="rematch" data-custom-label="${rematchLabel.replaceAll('"', "&quot;")}"><i data-lucide="rotate-cw"></i><span>${rematchLabel || t("resultRematch")}</span></button>
    <button class="secondary" id="return"><i data-lucide="house"></i>${t("resultHome")}</button>
    <button id="review"><i data-lucide="eye"></i>${t("resultReview")}</button>`
    }
@@ -103,6 +114,7 @@ export function resultView({
     $("review").onclick = () => {
       stopResultFX();
       document.querySelector("dialog").close();
+      onReview?.();
     };
   icons();
   if (win && music && !demo) celebrate(volume);
@@ -119,11 +131,12 @@ export function refreshResult(g) {
   rematchBtn.disabled = !!disabled;
   rematchBtn.hidden = !!g.closed;
   rematchBtn.classList.toggle("rematch-pulse", oppVoted && !g.closed);
+  const customLabel = rematchBtn.dataset.customLabel || "";
   rematchBtn.querySelector("span").textContent = voted
     ? t("resultWaitRematchCount")
     : oppVoted
       ? t("resultAcceptRematch")
-      : t("resultRematch");
+      : customLabel || t("resultRematch");
   $("vote").textContent = g.closed
     ? t("roomClosed")
     : g.lost
