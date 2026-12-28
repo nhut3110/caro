@@ -57,6 +57,7 @@ import {
   markHTML,
   mountSkinDefs,
   preloadSkin,
+  preloadTheme,
 } from "./cosmetics.js";
 import {
   setAmbient,
@@ -258,6 +259,7 @@ function updatePlayerMarks() {
 function renderTheme(id) {
   const th = themeById(id);
   activeTheme = th.id;
+  preloadTheme(th.id);
   if (th.id === "classic")
     document.documentElement.removeAttribute("data-theme");
   else document.documentElement.dataset.theme = th.id;
@@ -702,12 +704,12 @@ function openStudio(tab = studioTab) {
     const selected = th.id === activeTheme ? " selected" : "";
     return `<button type="button" class="studio-card${selected}" data-theme-pick="${th.id}">
       <span class="studio-badge">${lbl.cat}</span>
-      <div class="theme-preview" style="background:${bg}">
-        <div class="theme-mini-board" style="border-color:${line};background:${cell}">
+      <div class="theme-preview" style="background:${bg} url('${th.bg}') center/cover no-repeat">
+        <div class="theme-mini-board" style="border-color:${line};background:${cell} url('${th.board}') center/cover no-repeat">
           ${Array.from(
             { length: 8 },
             (_, k) =>
-              `<i style="border-color:${line}">${k === 2 ? `<b style="background:${accent}"></b>` : k === 5 ? `<b style="background:#f34e60"></b>` : ""}</i>`,
+              `<i style="border-color:${line}88">${k === 2 ? `<b style="background:${accent}"></b>` : k === 5 ? `<b style="background:#f34e60"></b>` : ""}</i>`,
           ).join("")}
         </div>
       </div>
@@ -874,7 +876,7 @@ function renderRoomConfigHTML(mode, draft, collapsed = false, standalone = false
     `<button type="button" class="rc-chip${!draft.theme ? " active" : ""}" data-rc-theme="">${t("optUseDefault")}</button>`,
     ...THEMES.map((th) => {
       const lbl = themeLabel(th);
-      return `<button type="button" class="rc-chip${draft.theme === th.id ? " active" : ""}" data-rc-theme="${th.id}"><i class="rc-dot" style="background:${th.swatch[1]};border-color:${th.swatch[3]}"></i>${lbl.name}</button>`;
+      return `<button type="button" class="rc-chip${draft.theme === th.id ? " active" : ""}" data-rc-theme="${th.id}"><i class="rc-dot" style="background:${th.swatch[0]} url('${th.bg}') center/cover;border-color:${th.swatch[3]}"></i>${lbl.name}</button>`;
     }),
   ].join("");
 

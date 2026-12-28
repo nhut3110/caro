@@ -290,30 +290,67 @@ function ensureAmbientCanvas() {
   });
 }
 
+// Pre-rendered offscreen glow bokeh sprites (zero shadowBlur overhead in RAF loop!)
+const glowCache = new Map();
+function getGlowSprite(color) {
+  let c = glowCache.get(color);
+  if (c) return c;
+  const s = 48;
+  c = document.createElement("canvas");
+  c.width = s;
+  c.height = s;
+  const gctx = c.getContext("2d");
+  const g = gctx.createRadialGradient(s / 2, s / 2, 1, s / 2, s / 2, s / 2);
+  g.addColorStop(0, "#ffffff");
+  g.addColorStop(0.28, color);
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  gctx.fillStyle = g;
+  gctx.fillRect(0, 0, s, s);
+  glowCache.set(color, c);
+  return c;
+}
+
 function makeAmbientItem(type, randomY = true) {
   const x = rand(-20, ambW + 20);
   const y = randomY
     ? rand(-20, ambH + 20)
-    : type === "arcane" || type === "sunset"
+    : type === "arcane" || type === "sunset" || type === "classic"
       ? ambH + rand(10, 40)
       : rand(-40, -10);
-  if (type === "sakura") {
+  if (type === "classic") {
     return {
       x,
       y,
-      r: rand(5, 10),
-      vx: rand(14, 34),
-      vy: rand(22, 46),
+      r: rand(6, 16),
+      vx: rand(-6, 10),
+      vy: rand(-14, -5),
+      sway: rand(0, 6.28),
+      kind: "glow",
+      color: pick(["#ffffff", "#fef3c7", "#bae6fd"]),
+      alpha: rand(0.18, 0.42),
+    };
+  }
+  if (type === "sakura") {
+    const isGlow = Math.random() < 0.24;
+    return {
+      x,
+      y,
+      r: isGlow ? rand(7, 15) : rand(5, 10),
+      vx: isGlow ? rand(-6, 10) : rand(14, 34),
+      vy: isGlow ? rand(-14, -5) : rand(22, 46),
       rot: rand(0, 6.28),
       vr: rand(-1.8, 1.8),
       sway: rand(0, 6.28),
-      color: pick(["#ff9ec4", "#ffb8d6", "#ffd6e8", "#ff7eb3"]),
-      alpha: rand(0.45, 0.85),
+      kind: isGlow ? "glow" : "petal",
+      color: isGlow
+        ? pick(["#fef08a", "#fbcfe8", "#ffffff"])
+        : pick(["#ff9ec4", "#ffb8d6", "#ffd6e8", "#ff7eb3"]),
+      alpha: isGlow ? rand(0.22, 0.46) : rand(0.45, 0.85),
     };
   }
   if (type === "tet") {
     const roll = Math.random();
-    const kind = roll < 0.35 ? "flower" : roll < 0.72 ? "petal" : "orb";
+    const kind = roll < 0.3 ? "flower" : roll < 0.62 ? "petal" : "glow";
     return {
       x,
       y,
@@ -322,54 +359,58 @@ function makeAmbientItem(type, randomY = true) {
           ? rand(5.5, 9)
           : kind === "petal"
             ? rand(4, 7.5)
-            : rand(2, 4.2),
-      vx: rand(-14, 18),
-      vy: kind === "orb" ? rand(-26, -12) : rand(18, 38),
+            : rand(6, 14),
+      vx: rand(-12, 16),
+      vy: kind === "glow" ? rand(-24, -10) : rand(18, 38),
       rot: rand(0, 6.28),
       vr: rand(-1.5, 1.5),
       sway: rand(0, 6.28),
       kind,
       color:
-        kind === "orb"
-          ? pick(["#fde68a", "#fbbf24", "#ff6b6b"])
+        kind === "glow"
+          ? pick(["#fde047", "#fbbf24", "#fb923c"])
           : pick(["#fde047", "#facc15", "#fef08a"]),
-      alpha: rand(0.55, 0.92),
+      alpha: kind === "glow" ? rand(0.28, 0.58) : rand(0.55, 0.92),
     };
   }
   if (type === "noel") {
     const roll = Math.random();
-    const kind = roll < 0.34 ? "flake" : roll < 0.48 ? "sparkle" : "dot";
+    const kind = roll < 0.34 ? "flake" : roll < 0.54 ? "glow" : "dot";
     return {
       x,
       y,
       r:
         kind === "flake"
           ? rand(5, 9.5)
-          : kind === "sparkle"
-            ? rand(3, 5.5)
-            : rand(2, 5.2),
-      vx: rand(-12, 16),
-      vy: kind === "sparkle" ? rand(10, 22) : rand(22, 54),
+          : kind === "glow"
+            ? rand(7, 15)
+            : rand(2, 5),
+      vx: rand(-10, 14),
+      vy: kind === "glow" ? rand(8, 18) : rand(22, 52),
       rot: rand(0, 6.28),
       vr: rand(-1.2, 1.2),
       sway: rand(0, 6.28),
       kind,
-      color: kind === "sparkle" ? "#fef08a" : "#ffffff",
-      alpha: kind === "flake" ? rand(0.6, 0.94) : rand(0.4, 0.85),
+      color: kind === "glow" ? pick(["#fef08a", "#7dd3fc", "#ffffff"]) : "#ffffff",
+      alpha: kind === "glow" ? rand(0.24, 0.54) : kind === "flake" ? rand(0.6, 0.94) : rand(0.4, 0.85),
     };
   }
   if (type === "autumn") {
+    const isGlow = Math.random() < 0.28;
     return {
       x,
       y,
-      r: rand(6, 11),
-      vx: rand(16, 38),
-      vy: rand(24, 48),
+      r: isGlow ? rand(7, 15) : rand(6, 11),
+      vx: isGlow ? rand(-6, 10) : rand(16, 38),
+      vy: isGlow ? rand(-16, -6) : rand(24, 48),
       rot: rand(0, 6.28),
       vr: rand(-2.2, 2.2),
       sway: rand(0, 6.28),
-      color: pick(["#dc2626", "#ea580c", "#f59e0b", "#b91c1c"]),
-      alpha: rand(0.48, 0.82),
+      kind: isGlow ? "glow" : "leaf",
+      color: isGlow
+        ? pick(["#fde047", "#fdba74", "#fffbeb"])
+        : pick(["#dc2626", "#ea580c", "#f59e0b", "#b91c1c"]),
+      alpha: isGlow ? rand(0.24, 0.5) : rand(0.48, 0.82),
     };
   }
   if (type === "rain") {
@@ -379,33 +420,34 @@ function makeAmbientItem(type, randomY = true) {
       len: rand(14, 28),
       vx: -65,
       vy: rand(360, 560),
-      alpha: rand(0.16, 0.36),
+      alpha: rand(0.18, 0.38),
     };
   }
   if (type === "sunset") {
     return {
       x,
       y,
-      r: rand(3, 14),
+      r: rand(8, 20),
       vx: rand(-8, 12),
       vy: rand(-18, -7),
       sway: rand(0, 6.28),
+      kind: "glow",
       color: pick(["#fde68a", "#fdba74", "#fda4af", "#ffffff"]),
-      alpha: rand(0.18, 0.45),
+      alpha: rand(0.24, 0.54),
     };
   }
   return {
     x,
     y,
-    r: rand(2, 6.5),
+    r: Math.random() < 0.45 ? rand(3, 6.5) : rand(8, 16),
     vx: rand(-8, 8),
-    vy: rand(-26, -10),
+    vy: rand(-24, -9),
     rot: rand(0, 6.28),
     vr: rand(-1.2, 1.2),
     sway: rand(0, 6.28),
-    kind: Math.random() < 0.45 ? "star" : "orb",
+    kind: Math.random() < 0.42 ? "star" : "glow",
     color: pick(["#d8b4fe", "#c084fc", "#fde047", "#7dd3fc"]),
-    alpha: rand(0.35, 0.82),
+    alpha: rand(0.32, 0.72),
   };
 }
 
@@ -453,18 +495,24 @@ function tickAmbient(now) {
     ambCtx.globalAlpha = p.alpha;
     ambCtx.fillStyle = p.color;
     ambCtx.strokeStyle = p.color;
-    if (ambType === "tet" && p.kind === "flower") {
+    if (p.kind === "glow") {
+      const sprite = getGlowSprite(p.color);
+      const pulse = 0.65 + 0.35 * Math.sin(p.sway * 1.6);
+      const d = p.r * 2;
+      ambCtx.globalAlpha = p.alpha * pulse;
+      ambCtx.drawImage(sprite, p.x - p.r, p.y - p.r, d, d);
+    } else if (ambType === "tet" && p.kind === "flower") {
       drawBlossom(ambCtx, p.x, p.y, p.r, p.rot);
-    } else if (ambType === "sakura" || (ambType === "tet" && p.kind === "petal")) {
+    } else if (
+      (ambType === "sakura" && p.kind === "petal") ||
+      (ambType === "tet" && p.kind === "petal")
+    ) {
       drawPetal(ambCtx, p.x, p.y, p.r, p.rot);
-    } else if (ambType === "autumn") {
+    } else if (ambType === "autumn" && p.kind === "leaf") {
       drawLeaf(ambCtx, p.x, p.y, p.r, p.rot);
     } else if (ambType === "noel" && p.kind === "flake") {
       drawSnowflake(ambCtx, p.x, p.y, p.r, p.rot);
-    } else if (
-      (ambType === "noel" && p.kind === "sparkle") ||
-      (ambType === "arcane" && p.kind === "star")
-    ) {
+    } else if (ambType === "arcane" && p.kind === "star") {
       ambCtx.globalAlpha = p.alpha * (0.55 + 0.45 * Math.sin(p.sway * 2.5));
       drawStar(ambCtx, p.x, p.y, p.r, 4, p.rot);
     } else {
@@ -521,15 +569,19 @@ export function setAmbient(type) {
   const count =
     ambType === "rain"
       ? mobile
-        ? 52
-        : 82
-      : ambType === "noel"
+        ? 48
+        : 76
+      : ambType === "classic"
         ? mobile
-          ? 38
-          : 56
-        : mobile
-          ? 28
-          : 44;
+          ? 12
+          : 18
+        : ambType === "noel"
+          ? mobile
+            ? 32
+            : 48
+          : mobile
+            ? 22
+            : 36;
   ambItems = Array.from({ length: count }, () => makeAmbientItem(ambType, true));
   ambRipples = [];
   ambLast = performance.now();
