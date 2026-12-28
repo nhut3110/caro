@@ -661,10 +661,18 @@ export function setupBoard(move, options = {}) {
   notifyZoom();
 }
 
-export function setBoardPrefs({ autoFollow: af, highlightLast, defaultZoom } = {}) {
+export function setBoardPrefs({
+  autoFollow: af,
+  highlightLast,
+  showGridDots,
+  defaultZoom,
+} = {}) {
   if (typeof af === "boolean") autoFollow = af;
   if (typeof highlightLast === "boolean") {
     board.classList.toggle("hide-last", !highlightLast);
+  }
+  if (typeof showGridDots === "boolean") {
+    board.classList.toggle("show-dots", showGridDots);
   }
   if (typeof defaultZoom === "number") {
     const clamped = Math.max(0, Math.min(ZOOM_STEPS.length - 1, defaultZoom));

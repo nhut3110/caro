@@ -75,11 +75,16 @@ export function resultView({
   const summaryText =
     result === 3 ? t("draw") : t("winMark", { mark: markChar });
   const timeTag = timeout ? "<b></b>⏱ " + t("resultTimeoutTag") : "";
+  const seriesTag =
+    g.room && g.series && g.series.me + g.series.opp > 0
+      ? `<div class="result-series">${t("roundBadge", { n: g.round || 1 })} · ${t("seriesScore", { me: g.series.me, opp: g.series.opp })}</div>`
+      : "";
   popup(
     title,
     `<div class="${finishClass}" id="finish">
    <div class="prize"><img src="${illustration}" alt=""></div>
    ${badge}
+   ${seriesTag}
    <div class="summary">${mark}<span>${summaryText}</span><b></b>${t("resultMoves", { n: g.moves.length })}${lvlTag}${timeTag}</div>
    <div id="vote" role="status"></div>
    ${
@@ -107,20 +112,25 @@ export function resultView({
 }
 export function refreshResult(g) {
   if (!$("finish") || !$("return")) return;
-  const voted = g.votes?.includes(g.seat);
+  const voted = !!g.votes?.includes(g.seat);
+  const oppVoted = !!(g.room && g.votes?.length && !voted);
   const disabled = g.closed || g.busy || voted || g.lost;
-  $("rematch").disabled = !!disabled;
-  $("rematch").hidden = !!g.closed;
-  $("rematch").querySelector("span").textContent = voted
-    ? t("resultWaitRematch")
-    : t("resultRematch");
+  const rematchBtn = $("rematch");
+  rematchBtn.disabled = !!disabled;
+  rematchBtn.hidden = !!g.closed;
+  rematchBtn.classList.toggle("rematch-pulse", oppVoted && !g.closed);
+  rematchBtn.querySelector("span").textContent = voted
+    ? t("resultWaitRematchCount")
+    : oppVoted
+      ? t("resultAcceptRematch")
+      : t("resultRematch");
   $("vote").textContent = g.closed
     ? t("roomClosed")
     : g.lost
       ? t("disconnected")
       : voted
         ? t("resultWaitRematch")
-        : g.votes?.length
+        : oppVoted
           ? t("resultOppRematch")
           : "";
 }

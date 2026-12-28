@@ -75,7 +75,7 @@ import {
 } from "./results.js";
 import { analyze, bot as quickBot } from "./game.js";
 import { LEVELS, levelById, bestMove } from "./ai.js";
-import { rpc, watch } from "./rooms.js";
+import { rpc, watch, leaveKeepalive, preloadRealtime } from "./rooms.js";
 import {
   LANGS,
   initLang,
@@ -142,7 +142,30 @@ const store = {
       localStorage.setItem(key, value);
     } catch {}
   },
+  remove(key) {
+    try {
+      localStorage.removeItem(key);
+    } catch {}
+  },
 };
+
+// Prune stale localStorage seat tokens from past online rooms (keep active URL room if any)
+function pruneSeatTokens(keepRoom = "") {
+  try {
+    const seatKeys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith("seat:") && k !== "seat:" + keepRoom) {
+        seatKeys.push(k);
+      }
+    }
+    if (seatKeys.length > 4) {
+      for (const k of seatKeys.slice(0, seatKeys.length - 4)) {
+        localStorage.removeItem(k);
+      }
+    }
+  } catch {}
+}
 
 initLang(store.get("lang"));
 
@@ -159,6 +182,7 @@ let audio,
       : 80,
   autoFollow = store.get("autofollow") !== "0",
   highlightLast = store.get("highlight") !== "0",
+  showGridDots = store.get("gridDots") === "1",
   hapticsOn = store.get("haptics") !== "0",
   fxEnabled = store.get("fx") !== "0",
   defaultCellSize =
@@ -189,6 +213,8 @@ let audio,
   turnKey = "",
   turnDeadline = 0,
   lastTickSec = -1,
+  peerAwayTimer = 0,
+  idleCleanupTimer = 0,
   game,
   watcher,
   loading = false;
@@ -501,6 +527,7 @@ function openSettings() {
 
       <div class="set-group">
         <div class="set-heading">${t("setSecDisplay")}</div>
+        ${row("set-dots", t("setDotsTitle"), t("setDotsDesc"), showGridDots)}
         ${row("set-fx", t("setFxTitle"), t("setFxDesc"), fxEnabled)}
         <div class="set-row">
           <span class="set-text"><strong>${t("setZoomTitle")}</strong></span>
@@ -564,6 +591,11 @@ function openSettings() {
   };
   $("set-volume").onchange = () => {
     if (sfxOn && masterVol > 0) beep(710, 1, skinX);
+  };
+  $("set-dots").onchange = (e) => {
+    showGridDots = e.target.checked;
+    store.set("gridDots", showGridDots ? "1" : "0");
+    setBoardPrefs({ showGridDots });
   };
   $("set-fx").onchange = (e) => {
     fxEnabled = e.target.checked;
@@ -651,7 +683,7 @@ if (savedZoom !== null) initZoom(Number(savedZoom));
 else initZoom(defaultCellSize);
 
 setFXEnabled(fxEnabled);
-setBoardPrefs({ autoFollow, highlightLast });
+setBoardPrefs({ autoFollow, highlightLast, showGridDots });
 renderTheme(globalTheme);
 renderSkins(globalSkinX, globalSkinO);
 applyI18n();
@@ -832,7 +864,7 @@ function roomSummaryChips(draft) {
   return parts.length ? parts.join(" · ") : t("optUseDefault");
 }
 
-function renderRoomConfigHTML(mode, draft, collapsed = false) {
+function renderRoomConfigHTML(mode, draft, collapsed = false, standalone = false) {
   const timerPills = VALID_TIMERS.map((sec) => {
     const lbl = sec === 0 ? "∞" : sec + "s";
     return `<button type="button" class="rc-pill${draft.turnTime === sec ? " active" : ""}" data-rc-timer="${sec}">${lbl}</button>`;
@@ -842,7 +874,7 @@ function renderRoomConfigHTML(mode, draft, collapsed = false) {
     `<button type="button" class="rc-chip${!draft.theme ? " active" : ""}" data-rc-theme="">${t("optUseDefault")}</button>`,
     ...THEMES.map((th) => {
       const lbl = themeLabel(th);
-      return `<button type="button" class="rc-chip${draft.theme === th.id ? " active" : ""}" data-rc-theme="${th.id}"><i class="rc-dot" style="background:${th.swatch[0]};border-color:${th.swatch[3]}"></i>${lbl.name}</button>`;
+      return `<button type="button" class="rc-chip${draft.theme === th.id ? " active" : ""}" data-rc-theme="${th.id}"><i class="rc-dot" style="background:${th.swatch[1]};border-color:${th.swatch[3]}"></i>${lbl.name}</button>`;
     }),
   ].join("");
 
@@ -856,7 +888,7 @@ function renderRoomConfigHTML(mode, draft, collapsed = false) {
           : "";
 
   const skinSwatches = [
-    `<button type="button" class="rc-skin-chip${!activeRoomSkin ? " active" : ""}" data-rc-skin=""><span>${t("optUseDefault")}</span></button>`,
+    `<button type="button" class="rc-skin-chip rc-skin-default${!activeRoomSkin ? " active" : ""}" data-rc-skin=""><span>${t("optUseDefault")}</span></button>`,
     ...SKINS.map((s) => {
       const lbl = skinLabel(s);
       return `<button type="button" class="rc-skin-chip${activeRoomSkin === s.id ? " active" : ""}" data-rc-skin="${s.id}" title="${lbl.name}">
@@ -866,59 +898,77 @@ function renderRoomConfigHTML(mode, draft, collapsed = false) {
     }),
   ].join("");
 
-  const inner = `
-    <div class="rc-body">
-      ${
-        mode === "bot"
-          ? `<div class="rc-field">
-              <span class="rc-label">${t("optFirstSide")}</span>
-              <div class="rc-pills">
-                <button type="button" class="rc-pill${draft.firstSide === "x" ? " active" : ""}" data-rc-first="x">${t("optFirstHuman")}</button>
-                <button type="button" class="rc-pill${draft.firstSide === "o" ? " active" : ""}" data-rc-first="o">${t("optFirstBot")}</button>
-                <button type="button" class="rc-pill${draft.firstSide === "random" ? " active" : ""}" data-rc-first="random">${t("optFirstRandom")}</button>
-              </div>
-            </div>`
-          : ""
-      }
-      ${
-        mode === "local"
-          ? `<div class="rc-field">
-              <span class="rc-label">${t("optNamesLabel")}</span>
-              <div class="rc-names">
+  const playerSection =
+    mode === "bot"
+      ? `<div class="rc-card">
+          <div class="rc-card-head">${t("rcSecPlayers")}</div>
+          <div class="rc-field">
+            <span class="rc-label">${t("optFirstSide")}</span>
+            <div class="rc-pills">
+              <button type="button" class="rc-pill${draft.firstSide === "x" ? " active" : ""}" data-rc-first="x">${t("optFirstHuman")}</button>
+              <button type="button" class="rc-pill${draft.firstSide === "o" ? " active" : ""}" data-rc-first="o">${t("optFirstBot")}</button>
+              <button type="button" class="rc-pill${draft.firstSide === "random" ? " active" : ""}" data-rc-first="random">${t("optFirstRandom")}</button>
+            </div>
+          </div>
+        </div>`
+      : mode === "local"
+        ? `<div class="rc-card">
+            <div class="rc-card-head">${t("rcSecPlayers")}</div>
+            <div class="rc-names">
+              <div class="rc-name-field">
+                <i class="rc-mark-dot x-dot">X</i>
                 <input type="text" id="rc-p1" class="rc-input" maxlength="18" placeholder="${t("player1")}" value="${draft.p1Name.replaceAll('"', "&quot;")}">
+              </div>
+              <div class="rc-name-field">
+                <i class="rc-mark-dot o-dot">O</i>
                 <input type="text" id="rc-p2" class="rc-input" maxlength="18" placeholder="${t("player2")}" value="${draft.p2Name.replaceAll('"', "&quot;")}">
               </div>
-            </div>`
-          : ""
-      }
+            </div>
+          </div>`
+        : "";
+
+  const rulesSection = `
+    <div class="rc-card">
+      <div class="rc-card-head">${t("rcSecRules")}</div>
       <div class="rc-field">
         <span class="rc-label"><i data-lucide="timer"></i>${t("optTurnTime")}</span>
         <div class="rc-pills">${timerPills}</div>
       </div>
-      <div class="rc-field" id="rc-timeout-wrap"${draft.turnTime > 0 ? "" : " hidden"}>
-        <span class="rc-label">${t("optTimeoutMode")}</span>
-        <div class="rc-pills">
-          <button type="button" class="rc-pill${draft.timeoutMode === "lose" ? " active" : ""}" data-rc-timeout="lose">${t("optTimeoutLose")}</button>
-          <button type="button" class="rc-pill${draft.timeoutMode === "auto" ? " active" : ""}" data-rc-timeout="auto">${t("optTimeoutAuto")}</button>
-        </div>
-      </div>
-      <label class="rc-toggle" for="rc-block2">
-        <span class="set-text"><strong>${t("optBlockTwoTitle")}</strong><small>${t("optBlockTwoDesc")}</small></span>
-        <input type="checkbox" class="set-switch" id="rc-block2"${draft.blockTwoEnds ? " checked" : ""}>
-      </label>
       ${
-        mode !== "online"
-          ? `<label class="rc-toggle" for="rc-undo">
-              <span class="set-text"><strong>${t("optAllowUndoTitle")}</strong><small>${t("optAllowUndoDesc")}</small></span>
-              <input type="checkbox" class="set-switch" id="rc-undo"${draft.allowUndo ? " checked" : ""}>
-            </label>`
-          : ""
+        mode === "online"
+          ? `<p class="rc-hint" id="rc-timeout-wrap"${draft.turnTime > 0 ? "" : " hidden"}>${t("onlineAutoHint")}</p>`
+          : `<div class="rc-field rc-divider-top" id="rc-timeout-wrap"${draft.turnTime > 0 ? "" : " hidden"}>
+              <span class="rc-label">${t("optTimeoutMode")}</span>
+              <div class="rc-pills">
+                <button type="button" class="rc-pill${draft.timeoutMode === "lose" ? " active" : ""}" data-rc-timeout="lose">${t("optTimeoutLose")}</button>
+                <button type="button" class="rc-pill${draft.timeoutMode === "auto" ? " active" : ""}" data-rc-timeout="auto">${t("optTimeoutAuto")}</button>
+              </div>
+            </div>`
       }
+      <div class="rc-toggles">
+        <label class="rc-toggle" for="rc-block2">
+          <span class="set-text"><strong>${t("optBlockTwoTitle")}</strong><small>${t("optBlockTwoDesc")}</small></span>
+          <input type="checkbox" class="set-switch" id="rc-block2"${draft.blockTwoEnds ? " checked" : ""}>
+        </label>
+        ${
+          mode !== "online"
+            ? `<label class="rc-toggle" for="rc-undo">
+                <span class="set-text"><strong>${t("optAllowUndoTitle")}</strong><small>${t("optAllowUndoDesc")}</small></span>
+                <input type="checkbox" class="set-switch" id="rc-undo"${draft.allowUndo ? " checked" : ""}>
+              </label>`
+            : ""
+        }
+      </div>
+    </div>`;
+
+  const lookSection = `
+    <div class="rc-card">
+      <div class="rc-card-head">${t("rcSecLook")}</div>
       <div class="rc-field">
         <span class="rc-label"><i data-lucide="palette"></i>${t("optRoomTheme")}</span>
-        <div class="rc-scroll">${themeSwatches}</div>
+        <div class="rc-scroll-wrap"><div class="rc-scroll">${themeSwatches}</div></div>
       </div>
-      <div class="rc-field">
+      <div class="rc-field rc-divider-top">
         <div class="rc-label-row">
           <span class="rc-label"><i data-lucide="sparkles"></i>${t("optRoomSkin")}</span>
           <div class="rc-mini-seg">
@@ -927,16 +977,19 @@ function renderRoomConfigHTML(mode, draft, collapsed = false) {
             <button type="button" class="rc-mseg${draft.skinTarget === "o" ? " active" : ""}" data-rc-starget="o">${t("targetO")}</button>
           </div>
         </div>
-        <div class="rc-scroll">${skinSwatches}</div>
+        <div class="rc-scroll-wrap"><div class="rc-scroll rc-skin-scroll">${skinSwatches}</div></div>
       </div>
     </div>`;
+
+  const sections = `<div class="rc-sections">${playerSection}${rulesSection}${lookSection}</div>`;
+  if (standalone) return sections;
 
   return `<details class="room-config" id="room-config"${collapsed ? "" : " open"}>
     <summary>
       <span class="rc-sum-left"><i data-lucide="sliders-horizontal"></i><strong>${t("roomOptionsBtn")}</strong></span>
       <span class="rc-sum-right"><em id="rc-summary">${roomSummaryChips(draft)}</em><i data-lucide="chevron-down" class="rc-chev"></i></span>
     </summary>
-    ${inner}
+    <div class="rc-body">${sections}</div>
   </details>`;
 }
 
@@ -1110,7 +1163,8 @@ function updateTurnTimerUI(g, state) {
 
 function handleTurnTimeout(g, state) {
   if (game !== g || g.closed || state.result || g.timeoutWinner) return;
-  const mode = g.prefs?.timeoutMode || "lose";
+  // Online rooms always use server-authoritative auto-move on timeout so DB & rematch stay 100% synced.
+  const mode = g.room ? "auto" : g.prefs?.timeoutMode || "lose";
   if (mode === "auto") {
     if (allowed(g, state)) {
       const autoCell = quickBot(g.moves);
@@ -1121,7 +1175,7 @@ function handleTurnTimeout(g, state) {
     }
     return;
   }
-  // Lose immediately on timeout!
+  // Lose immediately on timeout (Bot & Local modes)
   cancelBot();
   cancelPending();
   g.timeoutWinner = state.turn === 1 ? 2 : 1;
@@ -1285,7 +1339,7 @@ function paint(reset = false) {
           ? [t("you"), g.ready ? t("opponent") : t("waitingFriend")]
           : [t("opponent"), t("you")];
   $("title").textContent = online
-    ? room
+    ? (g.round > 1 ? `${room} · ${t("roundBadge", { n: g.round })}` : room)
     : mode === "bot"
       ? t("matchBotTitle", { level: lvlName })
       : t("matchLocalTitle");
@@ -1299,6 +1353,9 @@ function paint(reset = false) {
       "active",
       g.ready && !g.closed && (result || turn) === n,
     );
+    const isOppSlot = online && g.ready && !g.closed && n !== seat;
+    p.classList.toggle("peer-online", isOppSlot && !!g.peerOnline);
+    p.classList.toggle("peer-away", isOppSlot && !!g.peerAway);
   }
   paintBoard(state, allowed(g, state) && !result, reset);
   $("step").textContent = last
@@ -1306,17 +1363,31 @@ function paint(reset = false) {
     : t("boardCenter");
   $("locate").title = last ? t("backToMove") + " · " + last : t("boardCenter");
   $("locate").ariaLabel = $("locate").title;
+  const iVoted = !!(online && g.votes?.includes(seat));
+  const oppVoted = !!(online && g.votes?.length && !iVoted);
   $("again").hidden = !result || !!g.closed;
   $("again").disabled = !!g.busy;
-  $("again").textContent = t("playAgain");
+  $("again").classList.toggle("rematch-pulse", oppVoted);
+  $("again").textContent = iVoted
+    ? t("resultWaitRematchCount")
+    : oppVoted
+      ? t("resultAcceptRematch")
+      : t("playAgain");
   if (result && !g.checked && !g.busy && !g.closed) {
     g.checked = result;
+    if (online && g.series) {
+      if (result === 3) g.series.draws++;
+      else if (result === seat) g.series.me++;
+      else g.series.opp++;
+    }
+    if (online) scheduleIdleRoomCleanup(g);
     stopTurnTimer();
     clearTimeout(resultTimer);
     resultTimer = setTimeout(() => showEnd(g, true), g.timedOut ? 180 : 720);
   }
   if (!result && g.checked) {
     g.checked = 0;
+    clearTimeout(idleCleanupTimer);
     clearEnd();
   }
   refreshResult(g);
@@ -1326,6 +1397,7 @@ function paint(reset = false) {
   if (g.closed) status = t("roomClosed");
   else if (g.lost) status = t("disconnected");
   else if (!g.ready) status = t("waitingPlayer");
+  else if (g.peerAway && !result) status = t("peerAway");
   else if (result)
     status =
       result === 3
@@ -1347,13 +1419,55 @@ function paint(reset = false) {
   if ($("status").textContent !== status) $("status").textContent = status;
 }
 
+function roomPrefsPayload(prefs = {}) {
+  return {
+    turnTime: VALID_TIMERS.includes(prefs.turnTime) ? prefs.turnTime : 0,
+    timeoutMode: "auto",
+    blockTwoEnds: !!prefs.blockTwoEnds,
+    theme: prefs.theme || "",
+    skinX: prefs.skinX || "",
+    skinO: prefs.skinO || "",
+  };
+}
+
+function hasCustomPrefs(prefs = {}) {
+  return !!(
+    prefs.turnTime > 0 ||
+    prefs.blockTwoEnds ||
+    prefs.theme ||
+    prefs.skinX ||
+    prefs.skinO
+  );
+}
+
+function scheduleIdleRoomCleanup(g) {
+  clearTimeout(idleCleanupTimer);
+  if (!g?.room || g.closed) return;
+  // Auto-clean finished rooms left idle for 5 minutes with no rematch activity
+  idleCleanupTimer = setTimeout(() => {
+    if (game !== g || g.closed || !g.checked) return;
+    leaveKeepalive(g.token, g.room);
+    watcher?.notify({ closed: true });
+    closed(g);
+  }, 300000);
+}
+
 function start(g) {
   clearEnd();
   cancelBot();
   stopTurnTimer();
+  clearTimeout(peerAwayTimer);
+  clearTimeout(idleCleanupTimer);
   clearBoardFX();
   dialog.close();
   g.prefs = g.prefs || {};
+  if (g.room) {
+    g.series = g.series || { me: 0, opp: 0, draws: 0 };
+    g.peerOnline = false;
+    g.peerAway = false;
+    g.peerEverSeen = false;
+    g.isHost = g.seat === 1 && !g.ready;
+  }
   game = g;
   // Apply optional room-specific Theme & Skins without overwriting global defaults!
   renderTheme(g.prefs.theme || globalTheme);
@@ -1363,9 +1477,55 @@ function start(g) {
   revealView($("match"));
   paint(true);
   if (g.room) {
+    pruneSeatTokens(g.room);
     store.set("seat:" + g.room, g.token);
     history.replaceState(null, "", inviteUrlFor(g.room, g.prefs));
-    watcher = watch(g, () => sync(g));
+    watcher = watch(g, {
+      onSync: () => sync(g),
+      onState: (payload) => applyRealtimeState(g, payload),
+      onPrefs: (remotePrefs) => {
+        if (game !== g || g.closed || g.isHost) return;
+        const p = roomPrefsPayload(remotePrefs);
+        if (!hasCustomPrefs(p)) return;
+        g.prefs = { ...g.prefs, ...p };
+        renderTheme(g.prefs.theme || globalTheme);
+        renderSkins(g.prefs.skinX || globalSkinX, g.prefs.skinO || globalSkinO);
+        history.replaceState(null, "", inviteUrlFor(g.room, g.prefs));
+        paint(false);
+      },
+      onPrefsRequest: () => {
+        if (game === g && !g.closed && hasCustomPrefs(g.prefs)) {
+          watcher?.sendPrefs(roomPrefsPayload(g.prefs));
+        }
+      },
+      onPresence: ({ peerPresent }) => {
+        if (game !== g || g.closed) return;
+        if (peerPresent) {
+          clearTimeout(peerAwayTimer);
+          g.peerEverSeen = true;
+          g.peerOnline = true;
+          if (g.peerAway) {
+            g.peerAway = false;
+            paint(false);
+          } else {
+            // Update online indicator dot cleanly
+            for (const n of [1, 2]) {
+              const p = $("p" + n);
+              if (p) p.classList.toggle("peer-online", g.ready && n !== g.seat);
+            }
+          }
+        } else if (g.peerEverSeen && g.ready) {
+          g.peerOnline = false;
+          // 4s grace window so a quick browser refresh by opponent never flickers "away"
+          clearTimeout(peerAwayTimer);
+          peerAwayTimer = setTimeout(() => {
+            if (game !== g || g.closed || g.peerOnline) return;
+            g.peerAway = true;
+            paint(false);
+          }, 4000);
+        }
+      },
+    });
     if (!g.ready) invite();
   } else if (g.mode === "bot" && g.seat === 2) {
     triggerBotTurn(g);
@@ -1420,22 +1580,22 @@ function botMenu(configOpen = false) {
     offline("bot", botLevel, buildPrefsFromDraft(roomDraft));
 }
 
-function localMenu(configOpen = true) {
+function localMenu() {
   popup(
     t("localSetupTitle"),
     `<div class="room-setup">
-      ${renderRoomConfigHTML("local", roomDraft, !configOpen)}
+      ${renderRoomConfigHTML("local", roomDraft, false, true)}
       <button type="button" class="primary setup-start" id="start-match"><i data-lucide="play"></i>${t("startMatchBtn")}</button>
     </div>`,
   );
   icons();
-  bindRoomConfig(roomDraft, (open) => localMenu(open));
+  bindRoomConfig(roomDraft, () => localMenu());
   $("start-match").onclick = () =>
     offline("local", null, buildPrefsFromDraft(roomDraft));
 }
 
 $("bot").onclick = () => botMenu(false);
-$("local").onclick = () => localMenu(true);
+$("local").onclick = () => localMenu();
 
 function move(i) {
   const g = game,
@@ -1491,6 +1651,8 @@ function home() {
   clearEnd();
   cancelBot();
   stopTurnTimer();
+  clearTimeout(peerAwayTimer);
+  clearTimeout(idleCleanupTimer);
   clearBoardFX();
   watcher?.close();
   watcher = null;
@@ -1541,21 +1703,44 @@ async function exitGame(g) {
   g.leaving = true;
   stopMusic();
   stopTurnTimer();
+  clearTimeout(peerAwayTimer);
+  clearTimeout(idleCleanupTimer);
   if (g.room && !g.closed) {
     const action = $("exit") || $("return");
     if (action) action.disabled = true;
     try {
       await rpc("leave", g.token, g.room);
-      if (game === g) watcher.notify();
+      store.remove("seat:" + g.room);
+      if (game === g) watcher?.notify({ closed: true });
     } catch (e) {
+      if (e.message === "NO_ROOM") store.remove("seat:" + g.room);
       if (game === g && e.message !== "NO_ROOM") toast(t("errCloseRoom"));
     }
+  } else if (g.room) {
+    store.remove("seat:" + g.room);
   }
   if (game === g) home();
 }
 $("brand").onclick = $("back").onclick = back;
 
+// Clean up room in Supabase when closing tab if match is finished or opponent has already left
+// (preserves seamless single-player browser refresh during an active match when peer is still present!)
+window.addEventListener("pagehide", () => {
+  const g = game;
+  if (!g?.room || g.closed || g.leaving) return;
+  const peerStillThere = watcher?.getState?.().peerPresent;
+  const finishedOrAlone =
+    (g.checked && !peerStillThere) ||
+    (g.peerEverSeen && !peerStillThere) ||
+    (!g.ready && !g.moves?.length);
+  if (finishedOrAlone) {
+    leaveKeepalive(g.token, g.room);
+    store.remove("seat:" + g.room);
+  }
+});
+
 function onlineMenu(code = "", configOpen = false) {
+  preloadRealtime();
   popup(
     t("onlineTitle"),
     `<div class="room-setup">
@@ -1726,6 +1911,36 @@ async function invite() {
 
 $("copy").onclick = () => invite();
 
+function publicSnapshot(data) {
+  return {
+    rev: data.rev,
+    ready: data.ready,
+    moves: data.moves,
+    result: data.result,
+    votes: data.votes,
+    round: data.round,
+  };
+}
+
+function applyRealtimeState(g, payload) {
+  if (game !== g || g.closed) return;
+  if (payload.closed) {
+    closed(g);
+    return;
+  }
+  if (typeof payload.rev !== "number" || payload.rev <= g.rev) return;
+  const roundDelta = (payload.round || g.round) - (g.round || 1);
+  // Compute our own seat after round swap without trusting sender's seat
+  const nextSeat =
+    roundDelta > 0 && roundDelta % 2 === 1 ? 3 - g.seat : g.seat;
+  apply(g, {
+    ...payload,
+    seat: nextSeat,
+  });
+  // On round transition, also run a quiet authoritative DB sync to verify seat parity
+  if (roundDelta > 0) sync(g);
+}
+
 function apply(g, data) {
   if (
     g !== game ||
@@ -1745,16 +1960,25 @@ function apply(g, data) {
   if (newRound) {
     g.timeoutWinner = 0;
     g.timedOut = false;
+    clearTimeout(idleCleanupTimer);
   }
   Object.assign(g, data, { lost: false });
-  if (changed) paint(newRound);
+  if (changed) {
+    paint(newRound);
+    if (newRound && g.room) {
+      toast(t("rematchReadyToast", { n: g.round }));
+    }
+  }
 }
 
 function closed(g) {
   if (game !== g || g.closed) return;
   g.closed = true;
   stopTurnTimer();
-  watcher.close();
+  clearTimeout(peerAwayTimer);
+  clearTimeout(idleCleanupTimer);
+  if (g.room) store.remove("seat:" + g.room);
+  watcher?.close();
   if (!$("finish")) dialog.close();
   paint();
 }
@@ -1799,10 +2023,34 @@ async function send(g, action, cell) {
     const data = await rpc(action, g.token, g.room, g.rev, cell);
     if (game !== g) return;
     apply(g, data);
-    watcher.notify();
+    watcher?.notify(publicSnapshot(data));
   } catch (e) {
     if (game !== g) return;
     if (action === "move" && before === g.rev) g.moves.pop();
+    // Atomic simultaneous rematch handling: if both players clicked Rematch at the same millisecond,
+    // sync the latest revision silently and auto-submit our rematch vote once!
+    if (action === "again" && e.message === "STALE") {
+      await sync(g);
+      if (
+        game === g &&
+        !g.closed &&
+        g.result &&
+        !g.votes?.includes(g.seat)
+      ) {
+        try {
+          const retry = await rpc("again", g.token, g.room, g.rev);
+          if (game !== g) return;
+          apply(g, retry);
+          watcher?.notify(publicSnapshot(retry));
+          return;
+        } catch (e2) {
+          disconnected(g, e2);
+          await sync(g);
+          return;
+        }
+      }
+      return;
+    }
     disconnected(g, e);
     await sync(g);
   } finally {
